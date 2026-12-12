@@ -277,17 +277,17 @@ class FeatureRequestServiceTest {
         assertEquals(1L, firstPage.getContent().get(0).getId());
         assertEquals(2, service.activePage(1, 10).getContent().size());
 
-        when(repository.findByStatusIn(any(), any(org.springframework.data.domain.Sort.class)))
-                .thenReturn(new ArrayList<>());
+        when(repository.findByStatusIn(any(), any(org.springframework.data.domain.Pageable.class)))
+                .thenReturn(org.springframework.data.domain.Page.empty());
         var stagedPage = service.stagedPage(0, 10);
         assertNotNull(stagedPage);
         verify(repository).findByStatusIn(
-                eq(FeatureRequestService.STAGED_STATUSES), any(org.springframework.data.domain.Sort.class));
+                eq(FeatureRequestService.STAGED_STATUSES), any(org.springframework.data.domain.Pageable.class));
 
         var donePage = service.completedPage(1, 10);
         assertNotNull(donePage);
         verify(repository).findByStatusIn(
-                eq(FeatureRequestService.DONE_STATUSES), any(org.springframework.data.domain.Sort.class));
+                eq(FeatureRequestService.DONE_STATUSES), any(org.springframework.data.domain.Pageable.class));
     }
 
     @Test
@@ -406,6 +406,8 @@ class FeatureRequestServiceTest {
         r2.setDescription("Unrelated");
         when(repository.findByStatusIn(any(), any(org.springframework.data.domain.Sort.class)))
                 .thenReturn(new ArrayList<>(List.of(r1, r2)));
+        when(repository.findByStatusIn(eq(List.of(Status.HUMAN_VERIFIED)), any(org.springframework.data.domain.Pageable.class)))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(r1)));
 
         // Feedback-only hit; feedback text does NOT match the description column.
         var found = service.completedPage(0, 10, null, null, "wired", null);
@@ -760,11 +762,13 @@ class FeatureRequestServiceTest {
         FeatureRequest appBReq = service.create("App / Billing", "desc", true, false, "beta");
         appBReq.setId(2L);
 
-        when(repository.findOrdered(FeatureRequestService.ACTIVE_STATUSES)).thenReturn(List.of(appAReq, appBReq));
+        when(repository.findOrderedByProject("alpha", FeatureRequestService.ACTIVE_STATUSES)).thenReturn(List.of(appAReq));
         var activeAlpha = service.activePage(0, 10, null, null, null, "alpha");
         assertEquals(1, activeAlpha.getTotalElements());
         assertEquals("alpha", activeAlpha.getContent().get(0).getProject());
 
+        when(repository.findOrdered(List.of(Status.IN_PROGRESS))).thenReturn(List.of());
+        when(repository.findOrdered(FeatureRequestService.ACTIVE_STATUSES)).thenReturn(List.of(appAReq, appBReq));
         var batchBeta = service.getNextDispatchBatch("beta");
         @SuppressWarnings("unchecked")
         List<FeatureRequest> selected = (List<FeatureRequest>) batchBeta.get("selected");

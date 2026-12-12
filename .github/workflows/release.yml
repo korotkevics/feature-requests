@@ -40,6 +40,7 @@ jobs:
           npm ci
           npm test
           npm run build
+          mkdir -p ../../release-assets
           npm pack --pack-destination ../../release-assets
 
       - name: Test AGY Plugin

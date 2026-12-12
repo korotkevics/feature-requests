@@ -20,7 +20,11 @@ public interface FeatureRequestRepository extends JpaRepository<FeatureRequest, 
 
     Page<FeatureRequest> findByStatusIn(Collection<Status> statuses, Pageable pageable);
 
+    Page<FeatureRequest> findByProjectAndStatusIn(String project, Collection<Status> statuses, Pageable pageable);
+
     List<FeatureRequest> findByStatusIn(Collection<Status> statuses, org.springframework.data.domain.Sort sort);
+
+    List<FeatureRequest> findByProjectAndStatusIn(String project, Collection<Status> statuses, org.springframework.data.domain.Sort sort);
 
     /** Active rows in display order: priority 1..n, legacy nulls last, then FIFO by createdAt. */
     @Query("SELECT r FROM FeatureRequest r WHERE r.status IN :statuses "

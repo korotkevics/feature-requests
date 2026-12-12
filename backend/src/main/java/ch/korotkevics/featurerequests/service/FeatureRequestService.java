@@ -96,8 +96,10 @@ public class FeatureRequestService {
 
     public Page<FeatureRequest> activePage(int page, int size, String featureQuery, String descriptionQuery,
             String status, String project) {
-        List<FeatureRequest> ordered = filterRequests(filterByProject(repository.findOrdered(ACTIVE_STATUSES), project),
-                featureQuery, descriptionQuery, null, status);
+        List<FeatureRequest> base = (project != null && !project.isBlank())
+                ? repository.findOrderedByProject(project.trim(), ACTIVE_STATUSES)
+                : repository.findOrdered(ACTIVE_STATUSES);
+        List<FeatureRequest> ordered = filterRequests(base, featureQuery, descriptionQuery, null, status);
         int from = Math.min(Math.max(0, page) * size, ordered.size());
         int to = Math.min(from + size, ordered.size());
         return new org.springframework.data.domain.PageImpl<>(ordered.subList(from, to),
@@ -142,13 +144,30 @@ public class FeatureRequestService {
 
     private Page<FeatureRequest> pagedByStatuses(List<Status> statuses, int page, int size, String featureQuery,
             String descriptionQuery, String feedbackQuery, String status, String project) {
-        List<FeatureRequest> ordered = filterByProject(repository.findByStatusIn(statuses,
-                Sort.by(Sort.Order.desc("updatedAt"))), project);
+        int safePage = Math.max(0, page);
+        PageRequest pageable = PageRequest.of(safePage, size, Sort.by(Sort.Order.desc("updatedAt")));
+        Status only = parseStatus(status);
+        if (only != null && !statuses.contains(only)) {
+            return org.springframework.data.domain.Page.empty(pageable);
+        }
+        List<Status> targetStatuses = only != null ? List.of(only) : statuses;
+        String cleanProject = (project != null && !project.isBlank()) ? project.trim() : null;
+        boolean hasFuzzyQuery = (featureQuery != null && !featureQuery.isBlank())
+                || (descriptionQuery != null && !descriptionQuery.isBlank())
+                || (feedbackQuery != null && !feedbackQuery.isBlank());
+        if (!hasFuzzyQuery) {
+            return cleanProject != null
+                    ? repository.findByProjectAndStatusIn(cleanProject, targetStatuses, pageable)
+                    : repository.findByStatusIn(targetStatuses, pageable);
+        }
+        Sort sort = Sort.by(Sort.Order.desc("updatedAt"));
+        List<FeatureRequest> ordered = cleanProject != null
+                ? repository.findByProjectAndStatusIn(cleanProject, targetStatuses, sort)
+                : repository.findByStatusIn(targetStatuses, sort);
         List<FeatureRequest> filtered = filterRequests(ordered, featureQuery, descriptionQuery, feedbackQuery, status);
-        int from = Math.min(Math.max(0, page) * size, filtered.size());
+        int from = Math.min(safePage * size, filtered.size());
         int to = Math.min(from + size, filtered.size());
-        return new org.springframework.data.domain.PageImpl<>(filtered.subList(from, to),
-                PageRequest.of(Math.max(0, page), size), filtered.size());
+        return new org.springframework.data.domain.PageImpl<>(filtered.subList(from, to), pageable, filtered.size());
     }
 
     /** Distinct statuses present globally (for the status filter dropdowns). */
