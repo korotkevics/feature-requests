@@ -1,0 +1,79 @@
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import '@testing-library/jest-dom';
+import FeatureRequestModal from './FeatureRequestModal';
+
+describe('FeatureRequestModal image support', () => {
+  it('inserts Markdown image on paste of an image file', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(
+      <FeatureRequestModal
+        show={true}
+        onHide={vi.fn()}
+        onSubmit={onSubmit}
+      />
+    );
+
+    const textarea = screen.getByLabelText(/Description/i);
+    const file = new File(['png-bytes'], 'snip.png', { type: 'image/png' });
+
+    fireEvent.paste(textarea, {
+      clipboardData: {
+        items: [{ kind: 'file', type: 'image/png', getAsFile: () => file }],
+        files: [file],
+      },
+    });
+
+    await waitFor(() => {
+      expect((textarea as HTMLTextAreaElement).value).toMatch(/!\[snip\.png\]\(data:image\/png;base64,/);
+    });
+  });
+
+  it('inserts Markdown image on drop of an image file', async () => {
+    render(
+      <FeatureRequestModal
+        show={true}
+        onHide={vi.fn()}
+        onSubmit={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+
+    const textarea = screen.getByLabelText(/Description/i);
+    const file = new File(['jpg-bytes'], 'chart.jpg', { type: 'image/jpeg' });
+
+    fireEvent.drop(textarea, {
+      dataTransfer: {
+        files: [file],
+        types: ['Files'],
+      },
+    });
+
+    await waitFor(() => {
+      expect((textarea as HTMLTextAreaElement).value).toMatch(/!\[chart\.jpg\]\(data:image\/jpeg;base64,/);
+    });
+  });
+
+  it('inserts Markdown image via Attach image file input and rejects oversized images', async () => {
+    render(
+      <FeatureRequestModal
+        show={true}
+        onHide={vi.fn()}
+        onSubmit={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+
+    const input = screen.getByLabelText('Attach image') as HTMLInputElement;
+    const smallFile = new File(['webp-bytes'], 'clip.webp', { type: 'image/webp' });
+    fireEvent.change(input, { target: { files: [smallFile] } });
+
+    const textarea = screen.getByLabelText(/Description/i) as HTMLTextAreaElement;
+    await waitFor(() => {
+      expect(textarea.value).toMatch(/!\[clip\.webp\]\(data:image\/webp;base64,/);
+    });
+
+    const bigFile = new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'huge.png', { type: 'image/png' });
+    fireEvent.change(input, { target: { files: [bigFile] } });
+
+    expect(await screen.findByText('Image must be 5 MB or smaller.')).toBeInTheDocument();
+  });
+});

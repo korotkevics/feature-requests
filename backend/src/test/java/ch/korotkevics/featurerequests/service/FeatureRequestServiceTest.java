@@ -744,4 +744,33 @@ class FeatureRequestServiceTest {
         assertEquals("staged", afterInvalid.get("lastSubTab"));
         assertEquals("staged", stored.getLastSubTab());
     }
+
+    @Test
+    @DisplayName("project tag: defaults to 'default', filters active/staged/completed/nextBatch, and lists distinct projects")
+    void projectTaggingAndFiltering() {
+        when(repository.maxPriority(any())).thenReturn(0);
+        when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        FeatureRequest defaultReq = service.create("App / Home", "desc", true, false, null);
+        assertEquals("default", defaultReq.getProject());
+
+        FeatureRequest appAReq = service.create("App / Chart", "desc", true, false, "alpha");
+        appAReq.setId(1L);
+        FeatureRequest appBReq = service.create("App / Billing", "desc", true, false, "beta");
+        appBReq.setId(2L);
+
+        when(repository.findOrdered(FeatureRequestService.ACTIVE_STATUSES)).thenReturn(List.of(appAReq, appBReq));
+        var activeAlpha = service.activePage(0, 10, null, null, null, "alpha");
+        assertEquals(1, activeAlpha.getTotalElements());
+        assertEquals("alpha", activeAlpha.getContent().get(0).getProject());
+
+        var batchBeta = service.getNextDispatchBatch("beta");
+        @SuppressWarnings("unchecked")
+        List<FeatureRequest> selected = (List<FeatureRequest>) batchBeta.get("selected");
+        assertEquals(1, selected.size());
+        assertEquals("beta", selected.get(0).getProject());
+
+        when(repository.findDistinctProjects()).thenReturn(List.of("alpha", "beta"));
+        assertEquals(List.of("alpha", "beta"), service.distinctProjects());
+    }
 }
