@@ -19,14 +19,21 @@ docker compose up -d
 - **Long-press & dialog:** Holding still for `600ms` anywhere in an integrated app summons a floating 💡 button near the pointer (ignoring clicks, drags, and inputs). Clicking it opens a modal prefilled with the element's breadcrumb path (`App / Page / Section`), a Markdown description editor, and parallelization options.
 - **Tabs & workflow:** The dashboard groups work into **Active** (priority-ordered `OPEN` / `REOPENED` / `IN_PROGRESS` / `TIMED_OUT` items with drag-and-drop ordering and on-hold toggles), **Staged** (`COMPLETED` items with agent feedback ready to verify or reopen with a comment), and **Completed** (`HUMAN_VERIFIED` archive with accuracy metrics). All updates sync live over WebSockets.
 
+#### Long-press capture to Active queue (Demo)
 ![Feature Requests Demo](./docs/screenshots/demo.gif)
 
+#### Staged & Completed rollback to Active (`REOPENED`)
+![Staged and Completed Rollback Demo](./docs/screenshots/rollback-demo.gif)
+
+#### Active Backlog Dashboard
 ![Feature Requests Dashboard](./docs/screenshots/dashboard.png)
 
+#### Long-Press Feature Request Dialog
 ![Long-Press Feature Request Dialog](./docs/screenshots/long-press-dialog.png)
 
 ## Onboard a Project
 
+#### Long-press capture across Calculator, Notes, and Todo sample apps
 ![Long-press capture across Calculator, Notes, and Todo apps](./docs/screenshots/samples.gif)
 
 ### 1. Add the long-press widget (600ms hold anywhere on page)
