@@ -1,0 +1,4 @@
+{
+  "project": "feature-requests",
+  "apiUrl": "http://127.0.0.1:8120/api/requests"
+}

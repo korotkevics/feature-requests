@@ -1,0 +1,46 @@
+services:
+  feature-requests-db:
+    image: postgres:16-alpine
+    container_name: feature-requests-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: feature_requests
+      POSTGRES_USER: feature_requests
+      POSTGRES_PASSWORD: feature_requests
+    ports:
+      - "127.0.0.1:5490:5432"
+    volumes:
+      - feature_requests_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U feature_requests -d feature_requests"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  feature-requests-be:
+    build: ./backend
+    container_name: feature-requests-be
+    restart: unless-stopped
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://feature-requests-db:5432/feature_requests
+      SPRING_DATASOURCE_USERNAME: feature_requests
+      SPRING_DATASOURCE_PASSWORD: feature_requests
+    ports:
+      - "127.0.0.1:8120:8120"
+    depends_on:
+      feature-requests-db:
+        condition: service_healthy
+
+  feature-requests-fe:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    container_name: feature-requests-fe
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3050:80"
+    depends_on:
+      - feature-requests-be
+
+volumes:
+  feature_requests_postgres_data:

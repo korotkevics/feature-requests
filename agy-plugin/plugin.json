@@ -1,0 +1,21 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "feature-requests",
+  "displayName": "Feature Requests",
+  "version": "1.0.0",
+  "description": "Standalone Feature Requests workflow skill and MCP server for reading, creating, prioritizing, and delivering feature requests across any project.",
+  "author": {
+    "name": "Korotkevics"
+  },
+  "keywords": [
+    "feature-requests",
+    "backlog",
+    "workflow",
+    "mcp"
+  ],
+  "suggestedPrompts": [
+    "Work through active Feature Requests",
+    "Check next-batch of Feature Requests for this project",
+    "Create a new Feature Request"
+  ]
+}

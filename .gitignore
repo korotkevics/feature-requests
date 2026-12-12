@@ -1,0 +1,25 @@
+# Dependencies & build artifacts
+node_modules/
+dist/
+target/
+*.tsbuildinfo
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Environment & local state
+.env
+.env.*
+postgres_data/
+*_postgres_data/
+
+# IDEs & OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# Logs
+*.log
+npm-debug.log*
