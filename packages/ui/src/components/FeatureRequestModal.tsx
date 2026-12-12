@@ -81,9 +81,9 @@ const FeatureRequestModal: React.FC<FeatureRequestModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const dialogNode = useCallback((): HTMLElement | null => {
-    const root = document.querySelector('.suggest-dialog');
+    const root = (container ?? document).querySelector('.suggest-dialog');
     return (root?.querySelector('.modal-dialog') as HTMLElement | null) ?? null;
-  }, []);
+  }, [container]);
 
   useEffect(() => {
     if (!show) return;

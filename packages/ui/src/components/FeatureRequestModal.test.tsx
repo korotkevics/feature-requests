@@ -76,4 +76,33 @@ describe('FeatureRequestModal image support', () => {
 
     expect(await screen.findByText('Image must be 5 MB or smaller.')).toBeInTheDocument();
   });
+
+  it('drags modal dialog when rendered inside a Shadow DOM container', () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const shadow = host.attachShadow({ mode: 'open' });
+    const mount = document.createElement('div');
+    shadow.appendChild(mount);
+
+    render(
+      <FeatureRequestModal
+        show={true}
+        onHide={vi.fn()}
+        onSubmit={vi.fn().mockResolvedValue(undefined)}
+        container={mount}
+      />
+    );
+
+    const header = shadow.querySelector('.modal-header') as HTMLElement;
+    const dialog = shadow.querySelector('.modal-dialog') as HTMLElement;
+    expect(header).toBeTruthy();
+    expect(dialog).toBeTruthy();
+
+    fireEvent.mouseDown(header, { button: 0, clientX: 100, clientY: 100 });
+    fireEvent.mouseMove(window, { clientX: 145, clientY: 130 });
+    fireEvent.mouseUp(window);
+
+    expect(dialog.style.transform).toBe('translate(45px, 30px)');
+    host.remove();
+  });
 });
