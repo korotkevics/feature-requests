@@ -31,6 +31,9 @@ docker compose up -d
 #### Long-Press Feature Request Dialog
 ![Long-Press Feature Request Dialog](./docs/screenshots/long-press-dialog.png)
 
+#### Reopened Request Conversation History
+![Reopened Request Conversation History](./docs/screenshots/reopen-history-dialog.png)
+
 ## Onboard a Project
 
 #### Long-press capture across Calculator, Notes, and Todo sample apps

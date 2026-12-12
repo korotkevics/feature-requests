@@ -72,9 +72,12 @@ const SuggestionCapture: React.FC<SuggestionCaptureProps> = ({
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as HTMLElement;
-      // Never react to presses on our own button/modal: the click that opens
-      // the form starts with a pointerdown, which must not dismiss the button.
-      if (target.closest?.('[data-no-suggest]')) return;
+      // Never react to presses on our own button/modal (including inside Shadow DOM):
+      // the click that opens the form starts with a pointerdown, which must not dismiss the button.
+      const inNoSuggest = e.composedPath?.().some(
+        (n) => n instanceof HTMLElement && n.hasAttribute('data-no-suggest')
+      );
+      if (inNoSuggest || target.closest?.('[data-no-suggest]')) return;
       hideButton();
       // Primary button / touch only; never hijack right-click or chords.
       if (e.pointerType === 'mouse' && e.button !== 0) return;
