@@ -27,6 +27,8 @@ docker compose up -d
 
 ## Onboard a Project
 
+![Long-press capture across Calculator, Notes, and Todo apps](./docs/screenshots/samples.gif)
+
 ### 1. Add the long-press widget (600ms hold anywhere on page)
 
 Plain HTML / any framework:
