@@ -5,6 +5,7 @@ import ch.korotkevics.featurerequests.service.FeatureRequestService;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -17,7 +18,7 @@ import java.util.NoSuchElementException;
  * CRUD + workflow API for Maintenance -&gt; Feature Requests.
  *
  * Intended for two consumers: the Maintenance web UI and any LLM coding tool.
- * An LLM tool should start at GET /api/maintenance/requests/guide, which is a
+ * An LLM tool should start at GET /api/requests/guide, which is a
  * machine-readable announcement of this whole API (endpoints, schemas, workflow).
  */
 @RestController
@@ -136,7 +137,7 @@ public class FeatureRequestController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage(), e);
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
-        } catch (IllegalStateException e) {
+        } catch (IllegalStateException | ObjectOptimisticLockingFailureException e) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, e.getMessage(), e);
         }
     }
@@ -192,8 +193,8 @@ public class FeatureRequestController {
     }
 
     @GetMapping("/accuracy")
-    public Map<String, Object> getAccuracy() {
-        return service.getAccuracy();
+    public Map<String, Object> getAccuracy(@RequestParam(required = false) String project) {
+        return service.getAccuracy(project);
     }
 
     @GetMapping("/next-batch")
@@ -210,7 +211,7 @@ public class FeatureRequestController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage(), e);
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
-        } catch (IllegalStateException e) {
+        } catch (IllegalStateException | ObjectOptimisticLockingFailureException e) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, e.getMessage(), e);
         }
     }
@@ -226,7 +227,7 @@ public class FeatureRequestController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage(), e);
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
-        } catch (IllegalStateException e) {
+        } catch (IllegalStateException | ObjectOptimisticLockingFailureException e) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, e.getMessage(), e);
         }
     }
@@ -239,7 +240,7 @@ public class FeatureRequestController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage(), e);
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
-        } catch (IllegalStateException e) {
+        } catch (IllegalStateException | ObjectOptimisticLockingFailureException e) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, e.getMessage(), e);
         }
     }
@@ -269,7 +270,7 @@ public class FeatureRequestController {
         guide.put("description", "Tracker for app improvement requests filed by the user (manually or via "
                 + "long-press suggestion capture in the web UI). An LLM coding tool uses this API to read "
                 + "open tasks, implement them, and move them through the workflow.");
-        guide.put("baseUrl", "/api/maintenance/requests");
+        guide.put("baseUrl", "/api/requests");
         guide.put("statusFlow", List.of("OPEN", "IN_PROGRESS", "COMPLETED", "HUMAN_VERIFIED", "REOPENED"));
         guide.put("rules", List.of(
                 "Advance strictly one step at a time via POST /{id}/advance: OPEN -> IN_PROGRESS -> COMPLETED -> HUMAN_VERIFIED. REOPENED advances back to IN_PROGRESS.",
@@ -283,8 +284,8 @@ public class FeatureRequestController {
                 "The UI shows three paged tables: the active table (GET /active: OPEN / IN_PROGRESS / REOPENED, ordered by 'priority' 1..n), the staged table (GET /staged: COMPLETED, awaiting human verification via Verify or Reopen), and the completed archive table (GET /completed: HUMAN_VERIFIED). Work the active table top-down — priority 1 first.",
                 "Humans reorder the active table by drag-and-drop (POST /order); priorities are rewritten 1..n on every reorder, delete and reopen, so the column always reads 1,2,3...",
                 "Humans can also nudge one active row without dragging: POST /{id}/move {\"direction\": \"up\" | \"down\" | \"top\" | \"bottom\"} — the UI offers up / down / to-top / to-bottom buttons that call it.",
-                "Parallelization & Priority-First Dispatch: GET/PUT /api/maintenance/requests/settings exposes allowedParallelization (default 1). Always scan the active table strictly top-down (lowest priority number first, skipping onHold=true and already IN_PROGRESS items). When allowedParallelization > 1, dispatch the highest-priority eligible parallelizable=true items in strict priority order. ONLY skip/defer an item when its target service/feature/workspace would collide with an already-running worker (same microservice or shared files, to avoid concurrent edit/rebuild races in the shared workspace), unless the items can run in isolated workspaces (e.g. workspace='branch') or touch strictly disjoint sub-components. Never jump past an eligible higher-priority item to pick lower-priority work. Any request with parallelizable=false MUST run alone (wait for all in-flight workers to finish before starting, and hold all other dispatches until it finishes).",
-                "Accuracy (read-only reward metric): GET /api/maintenance/requests/accuracy tracks totalCompleted (counted at most once per item, even if reopened) vs totalReopens as accuracyPct. Maximize accuracy toward 100% by verifying thoroughly before completing."));
+                "Parallelization & Priority-First Dispatch: GET/PUT /api/requests/settings exposes allowedParallelization (default 1). Always scan the active table strictly top-down (lowest priority number first, skipping onHold=true and already IN_PROGRESS items). When allowedParallelization > 1, dispatch the highest-priority eligible parallelizable=true items in strict priority order. ONLY skip/defer an item when its target service/feature/workspace would collide with an already-running worker (same microservice or shared files, to avoid concurrent edit/rebuild races in the shared workspace), unless the items can run in isolated workspaces (e.g. workspace='branch') or touch strictly disjoint sub-components. Never jump past an eligible higher-priority item to pick lower-priority work. Any request with parallelizable=false MUST run alone (wait for all in-flight workers to finish before starting, and hold all other dispatches until it finishes).",
+                "Accuracy (read-only reward metric): GET /api/requests/accuracy tracks totalCompleted (counted at most once per item, even if reopened) vs totalReopens as accuracyPct. Maximize accuracy toward 100% by verifying thoroughly before completing."));
         guide.put("requestSchema", Map.of(
                 "id", "long (read-only)",
                 "uuid", "UUID string (read-only, unique, immutable)",
@@ -297,55 +298,55 @@ public class FeatureRequestController {
                 "createdAt", "datetime (read-only)",
                 "updatedAt", "datetime (read-only)"));
         guide.put("endpoints", List.of(
-                Map.of("method", "GET", "path", "/api/maintenance/requests",
+                Map.of("method", "GET", "path", "/api/requests",
                         "description", "List all requests, most recently updated first."),
-                Map.of("method", "GET", "path", "/api/maintenance/requests/{id}",
+                Map.of("method", "GET", "path", "/api/requests/{id}",
                         "description", "Fetch a single request by id."),
-                Map.of("method", "POST", "path", "/api/maintenance/requests",
+                Map.of("method", "POST", "path", "/api/requests",
                         "description", "File a new request.",
                         "body", Map.of("feature", "Overview / P&L Chart",
                                 "description", "Add a 5y toggle. The chart lives in `frontend-overview`.")),
-                Map.of("method", "PATCH", "path", "/api/maintenance/requests/{id}",
+                Map.of("method", "PATCH", "path", "/api/requests/{id}",
                         "description", "Edit feature and/or description text.",
                         "body", Map.of("feature", "New breadcrumb", "description", "Updated **Markdown**.")),
-                Map.of("method", "POST", "path", "/api/maintenance/requests/{id}/advance",
+                Map.of("method", "POST", "path", "/api/requests/{id}/advance",
                         "description", "Move exactly one step forward in the status flow (REOPENED goes back to IN_PROGRESS). 409 when on hold or already verified.",
                         "body", Map.of("feedback", "optional, stored as read-only completionFeedback only when this step lands on COMPLETED")),
-                Map.of("method", "POST", "path", "/api/maintenance/requests/{id}/reopen",
+                Map.of("method", "POST", "path", "/api/requests/{id}/reopen",
                         "description", "Move a COMPLETED or HUMAN_VERIFIED request to REOPENED for another iteration. 409 otherwise.",
                         "body", Map.of("comment", "optional: why it is reopened, appended to the description")),
-                Map.of("method", "POST", "path", "/api/maintenance/requests/{id}/hold",
+                Map.of("method", "POST", "path", "/api/requests/{id}/hold",
                         "description", "Set or clear the on-hold flag.",
                         "body", Map.of("onHold", true)),
-                Map.of("method", "DELETE", "path", "/api/maintenance/requests/{id}",
+                Map.of("method", "DELETE", "path", "/api/requests/{id}",
                         "description", "Delete a request permanently. Remaining active rows are renumbered 1..n.",
                         "body", "empty"),
-                Map.of("method", "GET", "path", "/api/maintenance/requests/active?page=0&size=10&feature=chart&description=toggle&status=OPEN",
+                Map.of("method", "GET", "path", "/api/requests/active?page=0&size=10&feature=chart&description=toggle&status=OPEN",
                         "description", "Paged active work table (OPEN / IN_PROGRESS / REOPENED), priority 1..n first. This is what the UI shows and what you should work top-down. Optional per-column fuzzy filters feature/description (each matches only its own column, token-based, typo-tolerant) and optional exact status filter.",
                         "body", "empty"),
-                Map.of("method", "GET", "path", "/api/maintenance/requests/staged?page=0&size=10&feature=chart&feedback=wired",
+                Map.of("method", "GET", "path", "/api/requests/staged?page=0&size=10&feature=chart&feedback=wired",
                         "description", "Paged staged table (COMPLETED, awaiting human verification), most recent first. Optional per-column fuzzy filters feature/description/feedback (completionFeedback, each matches only its own column).",
                         "body", "empty"),
-                Map.of("method", "GET", "path", "/api/maintenance/requests/completed?page=0&size=10&feature=chart&feedback=wired&status=HUMAN_VERIFIED",
+                Map.of("method", "GET", "path", "/api/requests/completed?page=0&size=10&feature=chart&feedback=wired&status=HUMAN_VERIFIED",
                         "description", "Paged archive table (HUMAN_VERIFIED), most recent first. Optional per-column fuzzy filters feature/description/feedback (completionFeedback, each matches only its own column) and optional exact status filter.",
                         "body", "empty"),
-                Map.of("method", "GET", "path", "/api/maintenance/requests/statuses",
+                Map.of("method", "GET", "path", "/api/requests/statuses",
                         "description", "Distinct statuses present globally (for the UI status filter dropdowns).",
                         "body", "empty"),
-                Map.of("method", "POST", "path", "/api/maintenance/requests/order",
+                Map.of("method", "POST", "path", "/api/requests/order",
                         "description", "Persist a new top-to-bottom order of the active table after drag-and-drop. 400 unless ids are exactly the current active ids.",
                         "body", Map.of("ids", List.of(3, 1, 2))),
-                Map.of("method", "POST", "path", "/api/maintenance/requests/{id}/move",
+                Map.of("method", "POST", "path", "/api/requests/{id}/move",
                         "description", "Nudge one active row up/down or to the top/bottom of the active table as an alternative to dragging. 400 on unknown direction, 409 when the row is not active.",
                         "body", Map.of("direction", "up")),
-                Map.of("method", "GET", "path", "/api/maintenance/requests/next-batch",
+                Map.of("method", "GET", "path", "/api/requests/next-batch",
                         "description", "Deterministic server-side dispatch plan computing the next batch of eligible requests in strict priority order, enforcing allowedParallelization, parallelizable=false barriers, and same-scope collision deferral.",
                         "body", "empty"),
-                Map.of("method", "GET", "path", "/api/maintenance/requests/guide",
+                Map.of("method", "GET", "path", "/api/requests/guide",
                         "description", "This announcement document. Re-fetch it if anything is unclear.",
                         "body", "empty")));
         guide.put("typicalAgentLoop", List.of(
-                "GET /api/maintenance/requests/next-batch (or GET /api/maintenance/requests/active) and dispatch the server-selected batch strictly in priority order.",
+                "GET /api/requests/next-batch (or GET /api/requests/active) and dispatch the server-selected batch strictly in priority order.",
                 "If it is REOPENED, read the appended **Reopened** note in the description first — that is the rework instruction.",
                 "POST /{id}/advance to move it to IN_PROGRESS (signals work started).",
                 "Implement the change in the repository using the feature breadcrumb to find the code.",

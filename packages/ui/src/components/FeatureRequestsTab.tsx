@@ -389,17 +389,20 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
           feature: activeFeatureQ || undefined,
           description: activeDescQ || undefined,
           status: activeStatus || undefined,
+          project: project || undefined,
         }),
         fetchStagedRequests(stagedPage, PAGE_SIZE, {
           feature: stagedFeatureQ || undefined,
           description: stagedDescQ || undefined,
           feedback: stagedFeedbackQ || undefined,
+          project: project || undefined,
         }),
         fetchCompletedRequests(completedPage, PAGE_SIZE, {
           feature: completedFeatureQ || undefined,
           description: completedDescQ || undefined,
           feedback: completedFeedbackQ || undefined,
           status: completedStatus || undefined,
+          project: project || undefined,
         }),
         Promise.resolve(fetchRequestSettings?.()).catch(() => undefined),
       ]);
@@ -430,7 +433,7 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
           setSubTab('active');
         }
       }
-      Promise.resolve(fetchRequestAccuracy?.()).then((acc) => {
+      Promise.resolve(fetchRequestAccuracy?.(project)).then((acc) => {
         if (acc && typeof acc.accuracyPct === 'number') {
           setAccuracy(acc);
         }
@@ -678,7 +681,7 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
       setDropTarget(null);
       return;
     }
-    const all = await fetchActiveRequests(0, 1000);
+    const all = await fetchActiveRequests(0, 1000, { project: project || undefined });
     const ids = all.content.map((r) => r.id).filter((id) => id !== dragId);
     const at = ids.indexOf(targetId);
     ids.splice(at < 0 ? ids.length : at + (edge === 'after' && at >= 0 ? 1 : 0), 0, dragId);
@@ -688,7 +691,7 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
   /** Drop below the last row (released on the table's empty space); persists via POST /order. */
   const dropAtEnd = async () => {
     if (dragId === null) return;
-    const all = await fetchActiveRequests(0, 1000);
+    const all = await fetchActiveRequests(0, 1000, { project: project || undefined });
     const ids = all.content.map((r) => r.id).filter((id) => id !== dragId);
     ids.push(dragId);
     await saveOrder(ids);

@@ -20,6 +20,8 @@ export interface SuggestionCaptureProps {
   project?: string;
   /** Base URL of the feature-requests API (defaults to 'http://requests.localhost/api/requests'). */
   apiBaseUrl?: string;
+  /** Optional DOM container for the modal portal (e.g. Shadow DOM root). */
+  modalContainer?: HTMLElement | null;
 }
 
 const defaultGetAppLabel = (path: string) => {
@@ -39,6 +41,7 @@ const SuggestionCapture: React.FC<SuggestionCaptureProps> = ({
   getAppLabel = defaultGetAppLabel,
   project = 'default',
   apiBaseUrl = 'http://requests.localhost/api/requests',
+  modalContainer,
 }) => {
   const [buttonPos, setButtonPos] = useState<{ x: number; y: number; feature: string } | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -216,6 +219,7 @@ const SuggestionCapture: React.FC<SuggestionCaptureProps> = ({
         initialDescription={description}
         submitLabel="File request"
         onSubmit={submit}
+        container={modalContainer}
       />
 
       {showToast && (

@@ -82,7 +82,7 @@ class FeatureRequestServiceTest {
         FeatureRequest other = existing(Status.OPEN, false);
         other.setId(9L);
         other.setPriority(1);
-        when(repository.findOrdered(any())).thenReturn(new ArrayList<>(List.of(other)));
+        when(repository.findOrderedByProject(any(), any())).thenReturn(new ArrayList<>(List.of(other)));
         when(repository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
         FeatureRequest reopened = service.reopen(1L, "still flickers");
         assertEquals(Status.REOPENED, reopened.getStatus());
@@ -105,7 +105,7 @@ class FeatureRequestServiceTest {
         req.setDescription("Original request");
         when(repository.findById(1L)).thenReturn(Optional.of(req));
         when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-        when(repository.findOrdered(any())).thenReturn(new ArrayList<>());
+        when(repository.findOrderedByProject(any(), any())).thenReturn(new ArrayList<>());
         when(repository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
 
         // 1st completion
@@ -144,7 +144,7 @@ class FeatureRequestServiceTest {
     @Test
     @DisplayName("create appends at the bottom, delete closes the gap, reorder rewrites 1..n")
     void testPriority() {
-        when(repository.maxPriority(any())).thenReturn(2);
+        when(repository.maxPriorityByProject(any(), any())).thenReturn(2);
         when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         assertEquals(3, service.create("Ideas / Table", "d").getPriority());
 
@@ -157,7 +157,7 @@ class FeatureRequestServiceTest {
         FeatureRequest r3 = existing(Status.OPEN, false);
         r3.setId(3L);
         r3.setPriority(3);
-        when(repository.findOrdered(any())).thenReturn(new ArrayList<>(List.of(r1, r2, r3)));
+        when(repository.findOrderedByProject(any(), any())).thenReturn(new ArrayList<>(List.of(r1, r2, r3)));
         when(repository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
         service.reorder(List.of(3L, 1L, 2L));
         assertEquals(1, r3.getPriority());
@@ -167,8 +167,8 @@ class FeatureRequestServiceTest {
         assertThrows(IllegalArgumentException.class, () -> service.reorder(List.of(1L, 2L, 99L)));
 
         // Simulate the post-delete world: the deleted row is gone, gap must close.
-        when(repository.findOrdered(any())).thenReturn(new ArrayList<>(List.of(r1, r3)));
-        when(repository.existsById(2L)).thenReturn(true);
+        when(repository.findOrderedByProject(any(), any())).thenReturn(new ArrayList<>(List.of(r1, r3)));
+        when(repository.findById(2L)).thenReturn(Optional.of(r2));
         service.delete(2L);
         verify(repository).deleteById(2L);
         assertEquals(1, r1.getPriority());
@@ -194,38 +194,38 @@ class FeatureRequestServiceTest {
 
         // Up swaps row 2 above row 1: priorities become 2,1,3 in id order.
         List<FeatureRequest> current = rows.get();
-        when(repository.findOrdered(any())).thenReturn(current);
+        when(repository.findOrderedByProject(any(), any())).thenReturn(current);
         when(repository.findById(2L)).thenReturn(Optional.of(current.get(1)));
         assertEquals(2L, service.move(2L, "up").getId());
         assertEquals(List.of(2, 1, 3), current.stream().map(FeatureRequest::getPriority).toList());
 
         // Down from the top moves it one slot lower.
         current = rows.get();
-        when(repository.findOrdered(any())).thenReturn(current);
+        when(repository.findOrderedByProject(any(), any())).thenReturn(current);
         when(repository.findById(1L)).thenReturn(Optional.of(current.get(0)));
         service.move(1L, "down");
         assertEquals(List.of(2, 1, 3), current.stream().map(FeatureRequest::getPriority).toList());
 
         // Edges are no-ops that still renumber 1..n.
         current = rows.get();
-        when(repository.findOrdered(any())).thenReturn(current);
+        when(repository.findOrderedByProject(any(), any())).thenReturn(current);
         when(repository.findById(1L)).thenReturn(Optional.of(current.get(0)));
         service.move(1L, "up");
         assertEquals(List.of(1, 2, 3), current.stream().map(FeatureRequest::getPriority).toList());
         current = rows.get();
-        when(repository.findOrdered(any())).thenReturn(current);
+        when(repository.findOrderedByProject(any(), any())).thenReturn(current);
         when(repository.findById(3L)).thenReturn(Optional.of(current.get(2)));
         service.move(3L, "down");
         assertEquals(List.of(1, 2, 3), current.stream().map(FeatureRequest::getPriority).toList());
 
         // Top jumps row 3 above everything; bottom drops row 1 below everything.
         current = rows.get();
-        when(repository.findOrdered(any())).thenReturn(current);
+        when(repository.findOrderedByProject(any(), any())).thenReturn(current);
         when(repository.findById(3L)).thenReturn(Optional.of(current.get(2)));
         service.move(3L, "top");
         assertEquals(List.of(2, 3, 1), current.stream().map(FeatureRequest::getPriority).toList());
         current = rows.get();
-        when(repository.findOrdered(any())).thenReturn(current);
+        when(repository.findOrderedByProject(any(), any())).thenReturn(current);
         when(repository.findById(1L)).thenReturn(Optional.of(current.get(0)));
         service.move(1L, "bottom");
         assertEquals(List.of(3, 1, 2), current.stream().map(FeatureRequest::getPriority).toList());
@@ -245,7 +245,7 @@ class FeatureRequestServiceTest {
         FeatureRequest r = existing(Status.OPEN, false);
         when(repository.findById(1L)).thenReturn(Optional.of(r));
         when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-        when(repository.maxPriority(any())).thenReturn(0);
+        when(repository.maxPriorityByProject(any(), any())).thenReturn(0);
 
         service.create("Ideas / Table", "d");
         service.advance(1L);
@@ -253,8 +253,7 @@ class FeatureRequestServiceTest {
         verify(messagingTemplate, times(3))
                 .convertAndSend(eq(FeatureRequestService.REQUESTS_TOPIC), any(FeatureRequest.class));
 
-        when(repository.existsById(1L)).thenReturn(true);
-        when(repository.findOrdered(any())).thenReturn(new ArrayList<>());
+        when(repository.findOrderedByProject(any(), any())).thenReturn(new ArrayList<>());
         service.delete(1L);
         verify(messagingTemplate)
                 .convertAndSend(FeatureRequestService.REQUESTS_TOPIC, java.util.Map.of("deletedId", 1L));
@@ -347,12 +346,14 @@ class FeatureRequestServiceTest {
     @Test
     @DisplayName("delete removes existing and 404s on missing")
     void testDelete() {
-        when(repository.existsById(1L)).thenReturn(true);
-        when(repository.findOrdered(any())).thenReturn(new ArrayList<>());
+        FeatureRequest req1 = existing(Status.OPEN, false);
+        req1.setId(1L);
+        when(repository.findById(1L)).thenReturn(Optional.of(req1));
+        when(repository.findOrderedByProject(any(), any())).thenReturn(new ArrayList<>());
         service.delete(1L);
         verify(repository).deleteById(1L);
 
-        when(repository.existsById(9L)).thenReturn(false);
+        when(repository.findById(9L)).thenReturn(Optional.empty());
         assertThrows(NoSuchElementException.class, () -> service.delete(9L));
     }
 
@@ -445,7 +446,7 @@ class FeatureRequestServiceTest {
     @Test
     @DisplayName("uuid is assigned on create, unique, immutable across lifecycle, and backfilled when missing")
     void testUuidLifecycleAndBackfill() {
-        when(repository.maxPriority(any())).thenReturn(0);
+        when(repository.maxPriorityByProject(any(), any())).thenReturn(0);
         when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         FeatureRequest first = service.create("Feature / One", "d1");
@@ -457,7 +458,7 @@ class FeatureRequestServiceTest {
         java.util.UUID originalUuid = first.getUuid();
         first.setId(1L);
         when(repository.findById(1L)).thenReturn(Optional.of(first));
-        when(repository.findOrdered(any())).thenReturn(new ArrayList<>(List.of(first)));
+        when(repository.findOrderedByProject(any(), any())).thenReturn(new ArrayList<>(List.of(first)));
         when(repository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
 
         service.updateTexts(1L, "Feature / Updated", "d1-new");
@@ -648,7 +649,7 @@ class FeatureRequestServiceTest {
         completed.setId(51L);
 
         when(repository.findById(51L)).thenReturn(Optional.of(completed));
-        when(repository.findOrdered(FeatureRequestService.ACTIVE_STATUSES)).thenReturn(List.of(active1));
+        when(repository.findOrderedByProject(any(), eq(FeatureRequestService.ACTIVE_STATUSES))).thenReturn(List.of(active1));
         when(repository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
 
         FeatureRequest reopened = svc.reopen(51L, "Try again");
@@ -666,7 +667,7 @@ class FeatureRequestServiceTest {
 
         when(repository.findById(60L)).thenReturn(Optional.of(req));
         when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-        when(repository.findOrdered(FeatureRequestService.ACTIVE_STATUSES)).thenReturn(List.of());
+        when(repository.findOrderedByProject(any(), eq(FeatureRequestService.ACTIVE_STATUSES))).thenReturn(List.of());
         when(repository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
 
         FeatureRequest done = service.advance(60L, "Straight to completed report");
@@ -684,7 +685,7 @@ class FeatureRequestServiceTest {
     @Test
     @DisplayName("create and updateTexts persist straightToCompleted (defaulting to false)")
     void createAndUpdateStraightToCompleted() {
-        when(repository.maxPriority(any())).thenReturn(0);
+        when(repository.maxPriorityByProject(any(), any())).thenReturn(0);
         when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         FeatureRequest def = service.create("Default / Feature", "desc", true);
@@ -705,7 +706,7 @@ class FeatureRequestServiceTest {
         FeatureRequest req = existing(Status.COMPLETED, false);
         req.setId(70L);
         when(repository.findById(70L)).thenReturn(Optional.of(req));
-        when(repository.findOrdered(FeatureRequestService.ACTIVE_STATUSES)).thenReturn(List.of());
+        when(repository.findOrderedByProject(any(), eq(FeatureRequestService.ACTIVE_STATUSES))).thenReturn(List.of());
         when(repository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
         when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
@@ -748,7 +749,7 @@ class FeatureRequestServiceTest {
     @Test
     @DisplayName("project tag: defaults to 'default', filters active/staged/completed/nextBatch, and lists distinct projects")
     void projectTaggingAndFiltering() {
-        when(repository.maxPriority(any())).thenReturn(0);
+        when(repository.maxPriorityByProject(any(), any())).thenReturn(0);
         when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         FeatureRequest defaultReq = service.create("App / Home", "desc", true, false, null);

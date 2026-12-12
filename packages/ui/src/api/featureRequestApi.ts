@@ -193,8 +193,11 @@ export const updateRequestSettings = async (
   return response.data;
 };
 
-export const fetchRequestAccuracy = async (): Promise<RequestAccuracy> => {
-  const response = await axios.get<RequestAccuracy>(`${BASE}/accuracy`);
+export const fetchRequestAccuracy = async (project?: string): Promise<RequestAccuracy> => {
+  const effectiveProject = project?.trim() || DEFAULT_PROJECT;
+  const response = await axios.get<RequestAccuracy>(`${BASE}/accuracy`, {
+    params: effectiveProject ? { project: effectiveProject } : undefined,
+  });
   return response.data;
 };
 

@@ -25,6 +25,10 @@ public class FeatureRequest {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Version
+    @Column(nullable = false)
+    private Long version = 0L;
+
     /** Immutable, unique random UUID assigned at creation (never changes). */
     @Column(name = "uuid", updatable = false, unique = true)
     private UUID uuid;

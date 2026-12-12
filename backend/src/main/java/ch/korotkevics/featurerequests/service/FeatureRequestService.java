@@ -315,7 +315,7 @@ public class FeatureRequestService {
         if (straightToCompleted != null) {
             request.setStraightToCompleted(straightToCompleted);
         }
-        request.setPriority(repository.maxPriority(ACTIVE_STATUSES) + 1);
+        request.setPriority(repository.maxPriorityByProject(request.getProject(), ACTIVE_STATUSES) + 1);
         FeatureRequest saved = repository.save(request);
         broadcast(saved);
         return saved;
@@ -331,7 +331,13 @@ public class FeatureRequestService {
         if (ids == null) {
             throw new IllegalArgumentException("ids must be provided");
         }
-        List<FeatureRequest> active = repository.findOrdered(ACTIVE_STATUSES);
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        String project = repository.findById(ids.get(0))
+                .map(FeatureRequest::getProject)
+                .orElse("default");
+        List<FeatureRequest> active = repository.findOrderedByProject(project, ACTIVE_STATUSES);
         if (ids.size() != active.size() || !new HashSet<>(ids).containsAll(active.stream().map(FeatureRequest::getId).toList())) {
             throw new IllegalArgumentException("ids must be exactly the current active request ids in the new order");
         }
@@ -365,7 +371,7 @@ public class FeatureRequestService {
             throw new IllegalArgumentException("direction must be one of up, down, top, bottom");
         }
         List<FeatureRequest> active = new ArrayList<>(
-                repository.findOrdered(ACTIVE_STATUSES).stream()
+                repository.findOrderedByProject(request.getProject(), ACTIVE_STATUSES).stream()
                         .filter(a -> a.getId() != null)
                         .toList());
         int at = -1;
@@ -537,7 +543,7 @@ public class FeatureRequestService {
         }
         // Reopened work moves either to the bottom (when reopenToBottom=true) or back to the top (priority 1).
         boolean moveToBottom = Boolean.TRUE.equals(getSettings().get("reopenToBottom"));
-        List<FeatureRequest> active = repository.findOrdered(ACTIVE_STATUSES).stream()
+        List<FeatureRequest> active = repository.findOrderedByProject(request.getProject(), ACTIVE_STATUSES).stream()
                 .filter(a -> !a.getId().equals(request.getId()))
                 .toList();
         if (moveToBottom) {
@@ -573,12 +579,11 @@ public class FeatureRequestService {
 
     @Transactional
     public void delete(Long id) {
-        if (!repository.existsById(id)) {
-            throw new NoSuchElementException("Feature request not found: " + id);
-        }
+        FeatureRequest target = getOrThrow(id);
+        String project = target.getProject();
         repository.deleteById(id);
         // Close the gap so the active table always reads 1,2,3...
-        List<FeatureRequest> active = repository.findOrdered(ACTIVE_STATUSES);
+        List<FeatureRequest> active = repository.findOrderedByProject(project, ACTIVE_STATUSES);
         for (int i = 0; i < active.size(); i++) {
             active.get(i).setPriority(i + 1);
         }
@@ -671,7 +676,11 @@ public class FeatureRequestService {
     }
 
     public Map<String, Object> getAccuracy() {
-        List<FeatureRequest> all = repository.findAll();
+        return getAccuracy(null);
+    }
+
+    public Map<String, Object> getAccuracy(String project) {
+        List<FeatureRequest> all = filterByProject(repository.findAll(), project);
         List<FeatureRequest> tracked = all.stream()
                 .filter(r -> r.isEverCompleted()
                         || r.getStatus() == Status.COMPLETED

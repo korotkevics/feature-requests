@@ -49,6 +49,8 @@ export interface FeatureRequestModalProps {
   initialNoPenalty?: boolean;
   submitLabel?: string;
   onSubmit: (values: FeatureRequestFormValues) => Promise<void>;
+  /** Optional DOM container for React-Bootstrap Modal portal (e.g. Shadow DOM root). */
+  container?: HTMLElement | null;
 }
 
 const FeatureRequestModal: React.FC<FeatureRequestModalProps> = ({
@@ -63,6 +65,7 @@ const FeatureRequestModal: React.FC<FeatureRequestModalProps> = ({
   initialNoPenalty = false,
   submitLabel,
   onSubmit,
+  container,
 }) => {
   const [feature, setFeature] = useState(initialFeature);
   const [description, setDescription] = useState('');
@@ -219,7 +222,7 @@ const FeatureRequestModal: React.FC<FeatureRequestModalProps> = ({
   const buttonText = submitLabel ?? (editingId ? 'Save' : 'File request');
 
   return (
-    <Modal show={show} onHide={onHide} onKeyDown={onModalKeyDown} centered data-no-suggest className="suggest-dialog">
+    <Modal show={show} onHide={onHide} onKeyDown={onModalKeyDown} centered container={container ?? undefined} data-no-suggest className="suggest-dialog">
       <Modal.Header
         closeButton
         onMouseDown={onDialogHeaderMouseDown}

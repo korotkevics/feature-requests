@@ -27,8 +27,15 @@ public interface FeatureRequestRepository extends JpaRepository<FeatureRequest, 
             + "ORDER BY r.priority ASC NULLS LAST, r.createdAt ASC")
     List<FeatureRequest> findOrdered(@Param("statuses") Collection<Status> statuses);
 
+    @Query("SELECT r FROM FeatureRequest r WHERE r.project = :project AND r.status IN :statuses "
+            + "ORDER BY r.priority ASC NULLS LAST, r.createdAt ASC")
+    List<FeatureRequest> findOrderedByProject(@Param("project") String project, @Param("statuses") Collection<Status> statuses);
+
     @Query("SELECT COALESCE(MAX(r.priority), 0) FROM FeatureRequest r WHERE r.status IN :statuses")
     int maxPriority(@Param("statuses") Collection<Status> statuses);
+
+    @Query("SELECT COALESCE(MAX(r.priority), 0) FROM FeatureRequest r WHERE r.project = :project AND r.status IN :statuses")
+    int maxPriorityByProject(@Param("project") String project, @Param("statuses") Collection<Status> statuses);
 
     /** Distinct statuses present in the table (global, not page-local) for filter dropdowns. */
     @Query("SELECT DISTINCT r.status FROM FeatureRequest r")
