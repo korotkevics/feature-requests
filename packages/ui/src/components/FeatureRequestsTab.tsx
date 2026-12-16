@@ -113,6 +113,14 @@ const FEATURE_TAB_MAP: Record<string, Record<string, string>> = {
     'record transaction + journal': 'journal',
     'realized pnl': 'realized',
   },
+  'advanced charting': {
+    'candlestick chart': 'candles',
+    'intrinsic p&l': 'intrinsic',
+    'position correlation': 'correlation',
+    'benchmark correlation': 'benchmark-correlation',
+    seasonality: 'seasonality',
+    'social interest': 'social-interest',
+  },
 };
 
 const MAINTENANCE_SUBTAB_MAP: Record<string, Set<string>> = {
