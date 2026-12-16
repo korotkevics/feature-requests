@@ -1048,6 +1048,7 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
             <th style={{ width: '30px' }} aria-label="Reorder" />
             <th style={{ width: '50px' }}>#</th>
             <th style={{ width: '115px' }}>ID</th>
+            <th style={{ width: '130px' }}>Project</th>
             <th style={{ width: '25%' }}>
               Feature{' '}
               <Button
@@ -1093,7 +1094,7 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
           </tr>
           {(openActive !== null || activeFiltering) && (
             <tr>
-              <th /><th /><th />
+              <th /><th /><th /><th />
               <th>
                 {(openActive === 'feature' || activeFeature !== '') && (
                   <Form.Control
@@ -1235,6 +1236,7 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
               </td>
               <td className="align-middle fw-bold">{r.priority ?? '—'}</td>
               <td className="align-middle">{renderUuid(r.uuid)}</td>
+              <td className="align-middle"><Badge bg="secondary" className="fw-normal">{r.project || 'default'}</Badge></td>
               <td className="align-middle fw-semibold">{renderFeature(r.feature, r.project)}</td>
               <td className="align-middle">{renderDescription(r)}</td>
               <td className="align-middle">
@@ -1336,7 +1338,7 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
           })}
           {active.content.length === 0 && (
             <tr>
-              <td colSpan={9} className="text-center py-4 text-muted">
+              <td colSpan={10} className="text-center py-4 text-muted">
                 Nothing active — use Add, or long-press anywhere in the app to file one with its location prefilled.
               </td>
             </tr>
@@ -1364,6 +1366,7 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
         <thead>
           <tr>
             <th style={{ width: '115px' }}>ID</th>
+            <th style={{ width: '130px' }}>Project</th>
             <th style={{ width: '22%' }}>
               Feature{' '}
               <Button
@@ -1411,6 +1414,7 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
           {(openStaged !== null || stagedFiltering) && (
             <tr>
               <th />
+              <th />
               <th>
                 {(openStaged === 'feature' || stagedFeature !== '') && (
                   <Form.Control
@@ -1444,7 +1448,7 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
                   />
                 )}
               </th>
-              <th /><th /><th />
+              <th /><th /><th /><th />
               <th className="text-end">
                 {stagedFiltering && (
                   <Button variant="link" size="sm" className="p-0" onClick={clearStaged}>
@@ -1459,6 +1463,7 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
           {staged.content.map((r) => (
             <tr key={r.id}>
               <td className="align-middle">{renderUuid(r.uuid)}</td>
+              <td className="align-middle"><Badge bg="secondary" className="fw-normal">{r.project || 'default'}</Badge></td>
               <td className="align-middle fw-semibold">{renderFeature(r.feature, r.project)}</td>
               <td className="align-middle">{renderDescription(r)}</td>
               <td className="align-middle">{renderFeedback(r)}</td>
@@ -1509,7 +1514,7 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
           ))}
           {staged.content.length === 0 && (
             <tr>
-              <td colSpan={8} className="text-center py-4 text-muted">
+              <td colSpan={9} className="text-center py-4 text-muted">
                 Nothing staged for verification.
               </td>
             </tr>
@@ -1557,6 +1562,7 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
         <thead>
           <tr>
             <th style={{ width: '115px' }}>ID</th>
+            <th style={{ width: '130px' }}>Project</th>
             <th style={{ width: '22%' }}>
               Feature{' '}
               <Button
@@ -1615,6 +1621,7 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
           </tr>
           {(openCompleted !== null || completedFiltering) && (
             <tr>
+              <th />
               <th />
               <th>
                 {(openCompleted === 'feature' || completedFeature !== '') && (
@@ -1679,6 +1686,7 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
           {completed.content.map((r) => (
             <tr key={r.id}>
               <td className="align-middle">{renderUuid(r.uuid)}</td>
+              <td className="align-middle"><Badge bg="secondary" className="fw-normal">{r.project || 'default'}</Badge></td>
               <td className="align-middle fw-semibold">{renderFeature(r.feature, r.project)}</td>
               <td className="align-middle">{renderDescription(r)}</td>
               <td className="align-middle">{renderFeedback(r)}</td>
@@ -1719,7 +1727,7 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
           ))}
           {completed.content.length === 0 && (
             <tr>
-              <td colSpan={8} className="text-center py-4 text-muted">
+              <td colSpan={9} className="text-center py-4 text-muted">
                 Nothing completed yet.
               </td>
             </tr>

@@ -70,6 +70,8 @@ describe('FeatureRequestsTab', () => {
       expect(screen.getByText('Dashboard / Chart')).toBeInTheDocument();
     });
 
+    expect(screen.getAllByRole('columnheader', { name: 'Project' }).length).toBeGreaterThanOrEqual(3);
+    expect(screen.getByText('alpha')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Active/ })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Staged/ })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Completed/ })).toBeInTheDocument();
