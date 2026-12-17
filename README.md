@@ -1,5 +1,7 @@
 # Feature Requests
 
+[![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/korotkevics/feature-requests)
+
 Standalone backlog & long-press suggestion service for multiple local/internal apps.
 
 ## Run

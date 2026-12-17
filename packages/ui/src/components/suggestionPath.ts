@@ -188,11 +188,22 @@ export function collectFeatureLocation(target: HTMLElement | null): FeatureLocat
         '[role="tab"][aria-selected="true"], [role="tab"].active, .nav-tabs .nav-link.active',
       );
       const activeTabs =
-        primaryTabs.length > 0 ? primaryTabs : appRoot.querySelectorAll('.nav-pills .nav-link.active');
+        primaryTabs.length > 0
+          ? primaryTabs
+          : appRoot.querySelectorAll('.nav-pills .nav-link.active, [aria-current="page"]');
       if (activeTabs.length === 1) {
         const tabLabel = cleanTitleOf(activeTabs[0]);
         if (tabLabel && !sections.includes(tabLabel)) {
           sections.push(tabLabel);
+        }
+      } else if (sections.length === 0 && typeof window !== 'undefined') {
+        const pathSeg = window.location.pathname
+          .split('/')
+          .filter(Boolean)
+          .map((s) => s.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()))
+          .join(' / ');
+        if (pathSeg) {
+          sections.push(pathSeg);
         }
       }
     }

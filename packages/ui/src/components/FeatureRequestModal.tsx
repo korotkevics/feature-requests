@@ -240,6 +240,11 @@ const FeatureRequestModal: React.FC<FeatureRequestModalProps> = ({
             placeholder="Overview / P&L Chart"
           />
           <Form.Text className="text-muted">Breadcrumb of where this applies. Prefilled by long-press capture.</Form.Text>
+          {!editingId && feature.trim() && !feature.includes('/') && (
+            <Form.Text className="text-warning d-block">
+              Only root app label detected. Add <code>data-feature=&quot;Page Name&quot;</code> on page containers for automatic <code>App / Page / Section</code> paths.
+            </Form.Text>
+          )}
         </Form.Group>
         <Form.Group className="mb-3">
           <div className="d-flex justify-content-between align-items-center mb-1">
