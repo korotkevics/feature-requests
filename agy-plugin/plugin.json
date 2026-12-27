@@ -3,7 +3,10 @@
   "name": "feature-requests",
   "displayName": "Feature Requests",
   "version": "1.0.0",
-  "description": "Standalone Feature Requests workflow skill and MCP server for reading, creating, prioritizing, and delivering feature requests across any project.",
+  "description": "Standalone Feature Requests workflow skill and zero-dependency stdio MCP server for capturing, prioritizing, and delivering feature requests with AI coding agents.",
+  "license": "MIT",
+  "homepage": "https://korotkevics.github.io/feature-requests/",
+  "repository": "https://github.com/korotkevics/feature-requests",
   "author": {
     "name": "Korotkevics"
   },
@@ -11,7 +14,12 @@
     "feature-requests",
     "backlog",
     "workflow",
-    "mcp"
+    "mcp",
+    "mcp-server",
+    "feedback-widget",
+    "coding-agent",
+    "vibe-coding",
+    "antigravity"
   ],
   "suggestedPrompts": [
     "Work through active Feature Requests",

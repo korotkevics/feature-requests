@@ -1,0 +1,685 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Feature Requests — In-App Feedback Widget &amp; MCP Server for AI Coding Agents</title>
+    <meta
+      name="description"
+      content="Self-hosted 600ms long-press feedback widget, real-time priority backlog, and stdio Model Context Protocol (MCP) server for Antigravity, Claude Code, Cursor, Windsurf, and Cline."
+    />
+    <meta
+      name="keywords"
+      content="feature requests, MCP server, Model Context Protocol, feedback widget, AI coding agent, Claude Code, Cursor, Windsurf, Antigravity, agy, vibe coding, self-hosted backlog, web component"
+    />
+    <link rel="canonical" href="https://korotkevics.github.io/feature-requests/" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+
+    <!-- OpenGraph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Feature Requests" />
+    <meta property="og:title" content="Feature Requests — 600ms Feedback Widget &amp; MCP Server for AI Coding Agents" />
+    <meta
+      property="og:description"
+      content="Hold anywhere in your web app for 600ms to capture the exact DOM breadcrumb and queue prioritized tasks for Claude Code, Cursor, Windsurf, or Antigravity."
+    />
+    <meta property="og:url" content="https://korotkevics.github.io/feature-requests/" />
+    <meta property="og:image" content="https://korotkevics.github.io/feature-requests/social-preview.png" />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="640" />
+
+    <!-- Twitter / X -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Feature Requests — 600ms Feedback Widget &amp; MCP Server" />
+    <meta
+      name="twitter:description"
+      content="Self-hosted DOM feedback widget and stdio MCP backlog for AI coding agents. Try the live 600ms long-press demo in your browser."
+    />
+    <meta name="twitter:image" content="https://korotkevics.github.io/feature-requests/social-preview.png" />
+
+    <!-- Structured Data -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Feature Requests",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Linux, macOS, Windows",
+        "description": "Self-hosted 600ms long-press feedback capture widget, priority backlog dashboard, and stdio Model Context Protocol (MCP) server for AI coding agents.",
+        "url": "https://korotkevics.github.io/feature-requests/",
+        "downloadUrl": "https://github.com/korotkevics/feature-requests",
+        "codeRepository": "https://github.com/korotkevics/feature-requests",
+        "license": "https://opensource.org/licenses/MIT",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
+
+    <style>
+      :root {
+        --bg: #0b1120;
+        --surface: #111827;
+        --card: #1e293b;
+        --border: #334155;
+        --text: #f8fafc;
+        --muted: #94a3b8;
+        --blue: #0d6efd;
+        --cyan: #38bdf8;
+        --amber: #ffc107;
+        --green: #22c55e;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.6;
+      }
+      a {
+        color: var(--cyan);
+        text-decoration: none;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+      .container {
+        max-width: 1080px;
+        margin: 0 auto;
+        padding: 0 20px;
+      }
+      header.nav {
+        border-bottom: 1px solid var(--border);
+        background: rgba(11, 17, 32, 0.9);
+        position: sticky;
+        top: 0;
+        z-index: 50;
+        backdrop-filter: blur(8px);
+      }
+      .nav-inner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 64px;
+        gap: 16px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-weight: 700;
+        font-size: 1.1rem;
+        color: var(--text);
+      }
+      .brand img {
+        width: 32px;
+        height: 32px;
+      }
+      .nav-links {
+        display: flex;
+        gap: 20px;
+        align-items: center;
+        font-size: 0.95rem;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 18px;
+        border-radius: 8px;
+        font-weight: 600;
+        font-size: 0.95rem;
+        border: 1px solid transparent;
+        cursor: pointer;
+        text-decoration: none !important;
+      }
+      .btn-primary {
+        background: var(--blue);
+        color: #fff;
+      }
+      .btn-primary:hover {
+        background: #0b5ed7;
+      }
+      .btn-outline {
+        background: var(--card);
+        color: var(--text);
+        border-color: var(--border);
+      }
+      .btn-outline:hover {
+        border-color: var(--cyan);
+      }
+      .hero {
+        padding: 64px 0 44px;
+      }
+      .pill {
+        display: inline-block;
+        padding: 4px 12px;
+        border-radius: 999px;
+        background: rgba(56, 189, 248, 0.12);
+        border: 1px solid rgba(56, 189, 248, 0.3);
+        color: var(--cyan);
+        font-size: 0.85rem;
+        font-weight: 600;
+        margin-bottom: 16px;
+      }
+      h1 {
+        font-size: clamp(2rem, 4.2vw, 3.1rem);
+        line-height: 1.15;
+        margin: 0 0 18px;
+        letter-spacing: -0.02em;
+      }
+      .lead {
+        font-size: 1.15rem;
+        color: #cbd5e1;
+        max-width: 780px;
+        margin: 0 0 28px;
+      }
+      .cta-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+      }
+      section {
+        padding: 44px 0;
+        border-top: 1px solid rgba(51, 65, 85, 0.6);
+      }
+      h2 {
+        font-size: 1.75rem;
+        margin: 0 0 10px;
+      }
+      .sub {
+        color: var(--muted);
+        margin: 0 0 24px;
+      }
+      .sandbox {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 24px;
+      }
+      .sandbox-hint {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        background: rgba(255, 193, 7, 0.1);
+        border: 1px solid rgba(255, 193, 7, 0.35);
+        color: #fde68a;
+        padding: 12px 16px;
+        border-radius: 10px;
+        margin-bottom: 20px;
+        font-size: 0.95rem;
+      }
+      .grid-3 {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 16px;
+      }
+      .demo-card {
+        background: var(--card);
+        border: 1px dashed #475569;
+        border-radius: 12px;
+        padding: 18px;
+        user-select: none;
+        transition: border-color 0.15s, transform 0.15s;
+      }
+      .demo-card:hover {
+        border-color: var(--amber);
+      }
+      .demo-card h3 {
+        margin: 0 0 6px;
+        font-size: 1.08rem;
+      }
+      .demo-card p {
+        margin: 0 0 12px;
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      .crumb-tag {
+        display: inline-block;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.78rem;
+        color: var(--cyan);
+        background: rgba(15, 23, 42, 0.7);
+        padding: 3px 8px;
+        border-radius: 6px;
+      }
+      .queue-box {
+        margin-top: 22px;
+        background: #0f172a;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .queue-header {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 16px;
+        background: rgba(30, 41, 59, 0.7);
+        border-bottom: 1px solid var(--border);
+        font-size: 0.9rem;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.9rem;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 10px 16px;
+        border-bottom: 1px solid rgba(51, 65, 85, 0.5);
+      }
+      th {
+        color: var(--muted);
+        font-weight: 600;
+        font-size: 0.8rem;
+        text-transform: uppercase;
+      }
+      .badge-status {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 6px;
+        font-size: 0.75rem;
+        font-weight: 700;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      .st-OPEN {
+        background: #334155;
+        color: #f8fafc;
+      }
+      .st-IN_PROGRESS {
+        background: rgba(13, 110, 253, 0.25);
+        color: #93c5fd;
+      }
+      .st-COMPLETED {
+        background: rgba(34, 197, 94, 0.2);
+        color: #86efac;
+      }
+      pre {
+        background: #0f172a;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 16px;
+        overflow-x: auto;
+        font-size: 0.88rem;
+        color: #e2e8f0;
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      .media-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+        gap: 20px;
+      }
+      .media-card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .media-card img {
+        width: 100%;
+        display: block;
+      }
+      .media-card figcaption {
+        padding: 12px 16px;
+        font-size: 0.9rem;
+        color: #cbd5e1;
+      }
+      footer {
+        border-top: 1px solid var(--border);
+        padding: 32px 0 48px;
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+    </style>
+  </head>
+  <body data-app="Demo Workspace">
+    <header class="nav" data-no-suggest>
+      <div class="container nav-inner">
+        <a class="brand" href="./">
+          <img src="./favicon.svg" alt="Feature Requests icon" />
+          <span>Feature Requests</span>
+        </a>
+        <nav class="nav-links">
+          <a href="#live-demo">Live Demo</a>
+          <a href="#mcp-setup">MCP Setup</a>
+          <a href="#embed">Embed Widget</a>
+          <a class="btn btn-outline" href="https://github.com/korotkevics/feature-requests">GitHub Repo</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container">
+      <div class="hero">
+        <span class="pill">Self-Hosted • Shadow DOM Web Component • Stdio MCP Server</span>
+        <h1>In-App Feedback Widget &amp; MCP Backlog for AI Coding Agents</h1>
+        <p class="lead">
+          Hold still for <strong>600ms</strong> anywhere in your web app to summon a floating 💡 button prefilled with
+          the exact DOM breadcrumb (<code>App / Page / Section</code>). Queue prioritized tasks and let
+          <strong>Antigravity (<code>agy</code>)</strong>, <strong>Claude Code</strong>, <strong>Cursor</strong>,
+          <strong>Windsurf</strong>, or <strong>Cline</strong> pick up parallel batches over Model Context Protocol.
+        </p>
+        <div class="cta-row" data-no-suggest>
+          <a class="btn btn-primary" href="#live-demo">💡 Try 600ms Long-Press Below</a>
+          <a class="btn btn-outline" href="https://github.com/korotkevics/feature-requests">View on GitHub</a>
+          <a class="btn btn-outline" href="https://mcpservers.org/servers/korotkevics/feature-requests">mcpservers.org</a>
+        </div>
+      </div>
+
+      <section id="live-demo">
+        <h2>Try It Live: Hold Anywhere Inside a Card for 600ms</h2>
+        <p class="sub">
+          This page runs the real standalone <code>&lt;feature-requests-capture&gt;</code> Web Component connected to an
+          in-browser mock queue. Press and hold still for <code>600ms</code> on any panel below, then click the 💡 button!
+        </p>
+
+        <div class="sandbox">
+          <div class="sandbox-hint" data-no-suggest>
+            <span><strong>Tip:</strong> Hold your mouse button (or finger) still for 0.6s on any card below to capture its DOM path.</span>
+            <button type="button" class="btn btn-outline" id="open-direct-btn" style="padding: 6px 12px; font-size: 0.85rem">
+              Or open dialog directly
+            </button>
+          </div>
+
+          <div class="grid-3">
+            <div class="demo-card" data-feature="Revenue Chart">
+              <h3>Analytics / Revenue Chart</h3>
+              <p>Hold still anywhere here for 600ms to file an improvement scoped to the Revenue Chart panel.</p>
+              <span class="crumb-tag">Demo Workspace / Revenue Chart</span>
+            </div>
+
+            <div class="demo-card" data-feature="Billing &amp; Invoices">
+              <h3>Settings / Billing &amp; Invoices</h3>
+              <p>Try requesting CSV export or currency formatting—watch the breadcrumb prefill automatically.</p>
+              <span class="crumb-tag">Demo Workspace / Billing &amp; Invoices</span>
+            </div>
+
+            <div class="demo-card" data-feature="Team Permissions">
+              <h3>Admin / Team Permissions</h3>
+              <p>Normal single clicks and scrolling are never hijacked—only an intentional 600ms hold summons 💡.</p>
+              <span class="crumb-tag">Demo Workspace / Team Permissions</span>
+            </div>
+          </div>
+
+          <div class="queue-box" data-no-suggest>
+            <div class="queue-header">
+              <span><strong>Simulated MCP Queue</strong> (what <code>requests_get(view="next-batch")</code> sees)</span>
+              <button type="button" class="btn btn-primary" id="simulate-agent-btn" style="padding: 6px 12px; font-size: 0.82rem">
+                ▶ Simulate AI Agent Run
+              </button>
+            </div>
+            <div style="overflow-x: auto">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Status</th>
+                    <th>DOM Breadcrumb (<code>feature</code>)</th>
+                    <th>Description / Agent Feedback</th>
+                  </tr>
+                </thead>
+                <tbody id="demo-queue-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="why">
+        <h2>Built for Human-in-the-Loop Agentic Workflows</h2>
+        <p class="sub">Close the gap between spotting a UI papercut in your browser and having an AI agent ship it.</p>
+        <div class="grid-3">
+          <div class="demo-card" style="border-style: solid">
+            <h3>1. Automatic DOM Context</h3>
+            <p>
+              Extracts headings, active tabs, <code>.card-header</code>, or <code>data-feature</code> attributes so you
+              never waste tokens explaining which screen or widget you mean.
+            </p>
+          </div>
+          <div class="demo-card" style="border-style: solid">
+            <h3>2. Parallel Agent Batching</h3>
+            <p>
+              Agents pull conflict-free batches via <code>next-batch</code>, transition items to
+              <code>IN_PROGRESS</code> live over WebSockets, and stop at <code>COMPLETED</code> with a report.
+            </p>
+          </div>
+          <div class="demo-card" style="border-style: solid">
+            <h3>3. Verify or Reopen With History</h3>
+            <p>
+              Review staged deliverables in one dashboard: mark <code>HUMAN_VERIFIED</code> to track first-pass agent
+              accuracy, or reopen with comments for another pass.
+            </p>
+          </div>
+        </div>
+
+        <div class="media-grid" style="margin-top: 24px">
+          <figure class="media-card" style="margin: 0">
+            <img src="./screenshots/demo.gif" alt="600ms long-press capture into Active feature request backlog" loading="lazy" />
+            <figcaption>600ms long-press summons 💡 and queues directly into the live Active backlog.</figcaption>
+          </figure>
+          <figure class="media-card" style="margin: 0">
+            <img src="./screenshots/dashboard.png" alt="Feature Requests self-hosted dashboard with Active, Staged, and Completed tabs" loading="lazy" />
+            <figcaption>Self-hosted dashboard grouping Active, Staged (agent-completed), and Verified requests.</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="quickstart">
+        <h2>Self-Host in 30 Seconds</h2>
+        <p class="sub">Runs locally via Docker Compose (React UI + Nginx, Spring Boot 3 API, PostgreSQL).</p>
+        <pre data-no-suggest><code>git clone https://github.com/korotkevics/feature-requests.git
+cd feature-requests
+docker compose up -d
+# Dashboard UI: http://127.0.0.1:3050  |  REST API: http://127.0.0.1:8120/api/requests</code></pre>
+      </section>
+
+      <section id="mcp-setup">
+        <h2>Connect Claude Code, Cursor, Windsurf, Cline &amp; Antigravity</h2>
+        <p class="sub">
+          <code>agy-plugin/server/mcp_server.py</code> uses only the Python 3 standard library over <code>stdio</code>—no
+          <code>pip install</code> or virtualenvs required.
+        </p>
+
+        <h3>Antigravity CLI (<code>agy</code>) — MCP Server + Autonomous Skill</h3>
+        <pre data-no-suggest><code>./agy-plugin/install.sh</code></pre>
+
+        <h3>Claude Code, Cursor, Windsurf, Cline (<code>mcpServers</code> JSON)</h3>
+        <pre data-no-suggest><code>{
+  "mcpServers": {
+    "feature-requests": {
+      "command": "python3",
+      "args": ["/absolute/path/to/feature-requests/agy-plugin/server/mcp_server.py"],
+      "env": {
+        "FEATURE_REQUESTS_URL": "http://127.0.0.1:8120/api/requests"
+      }
+    }
+  }
+}</code></pre>
+
+        <h3>9 Provided MCP Tools</h3>
+        <div class="queue-box" data-no-suggest>
+          <table>
+            <thead>
+              <tr>
+                <th>MCP Tool</th>
+                <th>Purpose</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td><code>requests_get</code></td><td>Fetch by <code>id</code> or query <code>next-batch</code>, <code>active</code>, <code>staged</code>, <code>completed</code>, <code>projects</code>, <code>accuracy</code>, <code>guide</code>.</td></tr>
+              <tr><td><code>requests_create</code></td><td>Create a request with <code>feature</code> breadcrumb, Markdown <code>description</code>, <code>project</code>, and <code>parallelizable</code>.</td></tr>
+              <tr><td><code>requests_update</code></td><td>Edit <code>feature</code>, <code>description</code>, or <code>parallelizable</code> on an existing item.</td></tr>
+              <tr><td><code>requests_advance</code></td><td>Advance status (<code>OPEN</code> → <code>IN_PROGRESS</code> → <code>COMPLETED</code> → <code>HUMAN_VERIFIED</code>) with Markdown <code>feedback</code>.</td></tr>
+              <tr><td><code>requests_reopen</code></td><td>Send a <code>COMPLETED</code> or <code>HUMAN_VERIFIED</code> item back to <code>REOPENED</code> with review comments.</td></tr>
+              <tr><td><code>requests_hold</code></td><td>Toggle <code>on_hold</code> so agents skip paused items.</td></tr>
+              <tr><td><code>requests_reorder</code></td><td>Reprioritize active items (<code>up</code>, <code>down</code>, <code>top</code>, <code>bottom</code>, or full <code>ids</code> list).</td></tr>
+              <tr><td><code>requests_delete</code></td><td>Delete a request by <code>id</code>.</td></tr>
+              <tr><td><code>requests_settings</code></td><td>Read or update <code>allowed_parallelization</code> for concurrent subagents.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="embed">
+        <h2>Embed in Any Web App (2 Lines of HTML or React)</h2>
+        <p class="sub">Shadow DOM isolation ensures the capture modal's Bootstrap dark theme never leaks into your app's CSS.</p>
+        <pre data-no-suggest><code>&lt;!-- Plain HTML, Vue, Svelte, Angular, Rails, Laravel, etc. --&gt;
+&lt;script src="http://127.0.0.1:3050/widget.js"&gt;&lt;/script&gt;
+&lt;feature-requests-capture
+  project="my-app"
+  api-url="http://127.0.0.1:8120/api/requests"&gt;
+&lt;/feature-requests-capture&gt;</code></pre>
+      </section>
+    </main>
+
+    <footer data-no-suggest>
+      <div class="container">
+        MIT Licensed • <a href="https://github.com/korotkevics/feature-requests">github.com/korotkevics/feature-requests</a> •
+        <a href="https://github.com/korotkevics/feature-requests/releases">Releases</a>
+      </div>
+    </footer>
+
+    <!-- Live widget instance backed by in-browser mock API -->
+    <feature-requests-capture project="live-demo" api-url="/demo-api/requests"></feature-requests-capture>
+
+    <script>
+      (function () {
+        var STORAGE_KEY = 'fr_live_demo_items_v1';
+        var seed = [
+          {
+            status: 'COMPLETED',
+            feature: 'Demo Workspace / Revenue Chart',
+            description: 'Add 7d / 30d / YTD range switcher — Agent: Added pill toggle & updated query params.'
+          },
+          {
+            status: 'OPEN',
+            feature: 'Demo Workspace / Billing & Invoices',
+            description: 'Allow downloading monthly PDF invoice receipts in one click.'
+          }
+        ];
+
+        function loadItems() {
+          try {
+            var raw = sessionStorage.getItem(STORAGE_KEY);
+            return raw ? JSON.parse(raw) : seed.slice();
+          } catch (_) {
+            return seed.slice();
+          }
+        }
+
+        function saveItems(items) {
+          try {
+            sessionStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+          } catch (_) {}
+        }
+
+        var items = loadItems();
+
+        function esc(s) {
+          var d = document.createElement('div');
+          d.textContent = s || '';
+          return d.innerHTML;
+        }
+
+        function renderQueue() {
+          var tbody = document.getElementById('demo-queue-body');
+          if (!tbody) return;
+          tbody.innerHTML = items
+            .map(function (it) {
+              return (
+                '<tr>' +
+                '<td><span class="badge-status st-' + esc(it.status) + '">' + esc(it.status) + '</span></td>' +
+                '<td><code>' + esc(it.feature) + '</code></td>' +
+                '<td>' + esc(it.description || '—') + '</td>' +
+                '</tr>'
+              );
+            })
+            .join('');
+        }
+
+        // Intercept POST /demo-api/requests from widget.iife.js
+        var origFetch = window.fetch ? window.fetch.bind(window) : null;
+        if (origFetch) {
+          window.fetch = function (input, init) {
+            var url = typeof input === 'string' ? input : (input && input.url) || '';
+            if (url.indexOf('/demo-api/requests') !== -1) {
+              var body = {};
+              try {
+                body = init && init.body ? JSON.parse(init.body) : {};
+              } catch (_) {}
+              var created = {
+                id: Date.now(),
+                status: body.straightToCompleted ? 'COMPLETED' : 'OPEN',
+                feature: body.feature || 'Demo Workspace',
+                description: body.description || '(No description provided)'
+              };
+              items.unshift(created);
+              saveItems(items);
+              renderQueue();
+              return Promise.resolve(
+                new Response(JSON.stringify(created), {
+                  status: 201,
+                  headers: { 'Content-Type': 'application/json' }
+                })
+              );
+            }
+            return origFetch(input, init);
+          };
+        }
+
+        document.getElementById('open-direct-btn')?.addEventListener('click', function () {
+          window.dispatchEvent(
+            new CustomEvent('feature-requests:open', {
+              detail: { feature: 'Demo Workspace / Revenue Chart', description: '' }
+            })
+          );
+        });
+
+        document.getElementById('simulate-agent-btn')?.addEventListener('click', function () {
+          var next = items.find(function (x) { return x.status === 'OPEN'; });
+          if (!next) {
+            var inProg = items.find(function (x) { return x.status === 'IN_PROGRESS'; });
+            if (inProg) {
+              inProg.status = 'COMPLETED';
+              inProg.description = (inProg.description || '') + ' — Agent: Implemented & ready in Staged tab.';
+            }
+          } else {
+            next.status = 'IN_PROGRESS';
+            setTimeout(function () {
+              next.status = 'COMPLETED';
+              next.description = (next.description || '') + ' — Agent: Implemented & ready in Staged tab.';
+              saveItems(items);
+              renderQueue();
+            }, 900);
+          }
+          saveItems(items);
+          renderQueue();
+        });
+
+        renderQueue();
+
+        // Load widget bundle (GitHub Pages path first, local workspace build fallback)
+        var s = document.createElement('script');
+        s.src = './widget.iife.js';
+        s.onerror = function () {
+          var fallback = document.createElement('script');
+          fallback.src = '../packages/ui/dist/widget.iife.js';
+          document.body.appendChild(fallback);
+        };
+        document.body.appendChild(s);
+      })();
+    </script>
+  </body>
+</html>

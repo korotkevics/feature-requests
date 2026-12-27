@@ -1,6 +1,26 @@
 {
   "name": "@korotkevics/feature-requests-ui",
   "version": "0.1.0",
+  "description": "Embeddable 600ms long-press feedback capture widget (Shadow DOM Web Component & React) and backlog dashboard UI for Feature Requests.",
+  "license": "MIT",
+  "homepage": "https://korotkevics.github.io/feature-requests/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/korotkevics/feature-requests.git",
+    "directory": "packages/ui"
+  },
+  "keywords": [
+    "feature-requests",
+    "feedback-widget",
+    "web-component",
+    "long-press",
+    "mcp",
+    "ai-agents",
+    "coding-agent",
+    "vibe-coding",
+    "backlog",
+    "react"
+  ],
   "private": true,
   "type": "module",
   "main": "./dist/index.js",

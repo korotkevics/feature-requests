@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://korotkevics.github.io/feature-requests/sitemap.xml
