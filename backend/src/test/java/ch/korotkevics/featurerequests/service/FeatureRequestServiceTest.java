@@ -31,11 +31,20 @@ class FeatureRequestServiceTest {
     @Mock
     private SimpMessagingTemplate messagingTemplate;
 
+    @Mock
+    private ch.korotkevics.featurerequests.repository.FeatureRequestSettingsRepository settingsRepository;
+
+    @Mock
+    private org.springframework.transaction.support.TransactionTemplate transactionTemplate;
+
     private FeatureRequestService service;
 
     @BeforeEach
+    @SuppressWarnings("unchecked")
     void setUp() {
-        service = new FeatureRequestService(repository, messagingTemplate);
+        org.mockito.Mockito.lenient().when(transactionTemplate.execute(any())).thenAnswer(inv ->
+                ((org.springframework.transaction.support.TransactionCallback<Object>) inv.getArgument(0)).doInTransaction(null));
+        service = new FeatureRequestService(repository, messagingTemplate, settingsRepository, transactionTemplate);
     }
 
     private FeatureRequest existing(Status status, boolean onHold) {
@@ -49,8 +58,8 @@ class FeatureRequestServiceTest {
     @Test
     @DisplayName("create rejects blank feature, feature > 500 chars, and project > 100 chars")
     void testCreateValidation() {
-        assertThrows(IllegalArgumentException.class, () -> service.create("  ", "d"));
-        assertThrows(IllegalArgumentException.class, () -> service.create("a".repeat(501), "d"));
+        assertThrows(IllegalArgumentException.class, () -> service.create("  ", "d", true, null, null));
+        assertThrows(IllegalArgumentException.class, () -> service.create("a".repeat(501), "d", true, null, null));
         assertThrows(IllegalArgumentException.class, () -> service.create("Valid", "d", true, false, "p".repeat(101)));
         verify(repository, never()).save(any());
     }
@@ -60,7 +69,7 @@ class FeatureRequestServiceTest {
     void testUpdateTextsValidation() {
         FeatureRequest r = existing(Status.OPEN, false);
         when(repository.findById(1L)).thenReturn(Optional.of(r));
-        assertThrows(IllegalArgumentException.class, () -> service.updateTexts(1L, "a".repeat(501), "d"));
+        assertThrows(IllegalArgumentException.class, () -> service.updateTexts(1L, "a".repeat(501), "d", null, null, null));
         verify(repository, never()).save(any());
     }
 
@@ -71,9 +80,9 @@ class FeatureRequestServiceTest {
         when(repository.findById(1L)).thenReturn(Optional.of(r));
         when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        assertEquals(Status.IN_PROGRESS, service.advance(1L).getStatus());
-        assertEquals(Status.COMPLETED, service.advance(1L, "Done").getStatus());
-        assertThrows(IllegalStateException.class, () -> service.advance(1L));
+        assertEquals(Status.IN_PROGRESS, service.advance(1L, null, null, false).getStatus());
+        assertEquals(Status.COMPLETED, service.advance(1L, "Done", null, false).getStatus());
+        assertThrows(IllegalStateException.class, () -> service.advance(1L, null, null, false));
         assertEquals(Status.HUMAN_VERIFIED, service.advance(1L, null, "COMPLETED", false).getStatus());
         assertThrows(IllegalStateException.class, () -> service.advance(1L, null, null, true));
     }
@@ -82,10 +91,10 @@ class FeatureRequestServiceTest {
     @DisplayName("advance refuses on-hold requests and unknown ids")
     void testAdvanceBlocked() {
         when(repository.findById(1L)).thenReturn(Optional.of(existing(Status.OPEN, true)));
-        assertThrows(IllegalStateException.class, () -> service.advance(1L));
+        assertThrows(IllegalStateException.class, () -> service.advance(1L, null, null, false));
 
         when(repository.findById(2L)).thenReturn(Optional.empty());
-        assertThrows(NoSuchElementException.class, () -> service.advance(2L));
+        assertThrows(NoSuchElementException.class, () -> service.advance(2L, null, null, false));
     }
 
     @Test
@@ -97,7 +106,7 @@ class FeatureRequestServiceTest {
         other.setPriority(1);
         when(repository.findOrderedByProject(any(), any())).thenReturn(new ArrayList<>(List.of(other)));
         when(repository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
-        FeatureRequest reopened = service.reopen(1L, "still flickers");
+        FeatureRequest reopened = service.reopen(1L, "still flickers", false);
         assertEquals(Status.REOPENED, reopened.getStatus());
         assertEquals(1, reopened.getPriority());
         assertEquals(2, other.getPriority());
@@ -105,10 +114,10 @@ class FeatureRequestServiceTest {
         assertTrue(reopened.getDescription().contains("still flickers"));
 
         when(repository.findById(2L)).thenReturn(Optional.of(existing(Status.COMPLETED, false)));
-        assertEquals(Status.REOPENED, service.reopen(2L, null).getStatus());
+        assertEquals(Status.REOPENED, service.reopen(2L, null, false).getStatus());
 
         when(repository.findById(3L)).thenReturn(Optional.of(existing(Status.OPEN, false)));
-        assertThrows(IllegalStateException.class, () -> service.reopen(3L, "nope"));
+        assertThrows(IllegalStateException.class, () -> service.reopen(3L, "nope", false));
     }
 
     @Test
@@ -122,25 +131,25 @@ class FeatureRequestServiceTest {
         when(repository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
 
         // 1st completion
-        service.advance(1L, "First completion report");
+        service.advance(1L, "First completion report", null, false);
         assertEquals("First completion report", req.getCompletionFeedback());
 
         // 1st reopen: archives first completion before reopen comment, clears completionFeedback
-        service.reopen(1L, "First reopen comment");
+        service.reopen(1L, "First reopen comment", false);
         assertNull(req.getCompletionFeedback());
 
         // 2nd completion
-        service.advance(1L); // REOPENED -> IN_PROGRESS
-        service.advance(1L, "Second completion report");
+        service.advance(1L, null, null, false); // REOPENED -> IN_PROGRESS
+        service.advance(1L, "Second completion report", null, false);
         assertEquals("Second completion report", req.getCompletionFeedback());
 
         // 2nd reopen (with blank comment): still archives second completion + reopen marker
-        service.reopen(1L, "   ");
+        service.reopen(1L, "   ", false);
         assertNull(req.getCompletionFeedback());
 
         // 3rd completion
-        service.advance(1L); // REOPENED -> IN_PROGRESS
-        service.advance(1L, "Final completion report");
+        service.advance(1L, null, null, false); // REOPENED -> IN_PROGRESS
+        service.advance(1L, "Final completion report", null, false);
         assertEquals("Final completion report", req.getCompletionFeedback());
 
         String desc = req.getDescription();
@@ -159,7 +168,7 @@ class FeatureRequestServiceTest {
     void testPriority() {
         when(repository.maxPriorityByProject(any(), any())).thenReturn(2);
         when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-        assertEquals(3, service.create("Ideas / Table", "d").getPriority());
+        assertEquals(3, service.create("Ideas / Table", "d", true, null, null).getPriority());
 
         FeatureRequest r1 = existing(Status.OPEN, false);
         r1.setId(1L);
@@ -264,11 +273,11 @@ class FeatureRequestServiceTest {
         when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(repository.maxPriorityByProject(any(), any())).thenReturn(0);
 
-        service.create("Ideas / Table", "d");
+        service.create("Ideas / Table", "d", true, null, null);
         verify(messagingTemplate)
                 .convertAndSend(FeatureRequestService.REQUESTS_TOPIC, java.util.Map.of("updated", true));
 
-        service.advance(1L);
+        service.advance(1L, null, null, false);
         service.setOnHold(1L, true);
         verify(messagingTemplate, times(2))
                 .convertAndSend(FeatureRequestService.REQUESTS_TOPIC, java.util.Map.of("id", 1L));
@@ -292,21 +301,21 @@ class FeatureRequestServiceTest {
             rows.add(r);
         }
         when(repository.findOrdered(any())).thenReturn(rows);
-        var firstPage = service.activePage(0, 10);
+        var firstPage = service.activePage(0, 10, null, null, null, null);
         assertEquals(12, firstPage.getTotalElements());
         assertEquals(2, firstPage.getTotalPages());
         assertEquals(10, firstPage.getContent().size());
         assertEquals(1L, firstPage.getContent().get(0).getId());
-        assertEquals(2, service.activePage(1, 10).getContent().size());
+        assertEquals(2, service.activePage(1, 10, null, null, null, null).getContent().size());
 
         when(repository.findByStatusIn(any(), any(org.springframework.data.domain.Pageable.class)))
                 .thenReturn(org.springframework.data.domain.Page.empty());
-        var stagedPage = service.stagedPage(0, 10);
+        var stagedPage = service.stagedPage(0, 10, null, null, null, null, null);
         assertNotNull(stagedPage);
         verify(repository).findByStatusIn(
                 eq(FeatureRequestService.STAGED_STATUSES), any(org.springframework.data.domain.Pageable.class));
 
-        var donePage = service.completedPage(1, 10);
+        var donePage = service.completedPage(1, 10, null, null, null, null, null);
         assertNotNull(donePage);
         verify(repository).findByStatusIn(
                 eq(FeatureRequestService.DONE_STATUSES), any(org.springframework.data.domain.Pageable.class));
@@ -319,18 +328,18 @@ class FeatureRequestServiceTest {
 
         // Feedback on the completing step is stored as read-only feedback.
         when(repository.findById(1L)).thenReturn(Optional.of(existing(Status.IN_PROGRESS, false)));
-        FeatureRequest done = service.advance(1L, "Added the toggle in `MetricsPage`; verify via the preview.");
+        FeatureRequest done = service.advance(1L, "Added the toggle in `MetricsPage`; verify via the preview.", null, false);
         assertEquals(Status.COMPLETED, done.getStatus());
         assertEquals("Added the toggle in `MetricsPage`; verify via the preview.", done.getCompletionFeedback());
 
         // Blank or null feedback when completing is rejected.
         when(repository.findById(2L)).thenReturn(Optional.of(existing(Status.IN_PROGRESS, false)));
-        assertThrows(IllegalArgumentException.class, () -> service.advance(2L, "   "));
-        assertThrows(IllegalArgumentException.class, () -> service.advance(2L, null));
+        assertThrows(IllegalArgumentException.class, () -> service.advance(2L, "   ", null, false));
+        assertThrows(IllegalArgumentException.class, () -> service.advance(2L, null, null, false));
 
         // Feedback on a non-completing step is ignored.
         when(repository.findById(3L)).thenReturn(Optional.of(existing(Status.OPEN, false)));
-        FeatureRequest started = service.advance(3L, "not done yet");
+        FeatureRequest started = service.advance(3L, "not done yet", null, false);
         assertEquals(Status.IN_PROGRESS, started.getStatus());
         assertNull(started.getCompletionFeedback());
 
@@ -338,11 +347,11 @@ class FeatureRequestServiceTest {
         FeatureRequest rework = existing(Status.IN_PROGRESS, false);
         rework.setCompletionFeedback("first attempt");
         when(repository.findById(4L)).thenReturn(Optional.of(rework));
-        assertEquals("second attempt", service.advance(4L, "second attempt").getCompletionFeedback());
+        assertEquals("second attempt", service.advance(4L, "second attempt", null, false).getCompletionFeedback());
 
         // Text edits never touch the agent's feedback.
         when(repository.findById(5L)).thenReturn(Optional.of(rework));
-        assertEquals("second attempt", service.updateTexts(5L, "Metrics / Portfolio", "new desc").getCompletionFeedback());
+        assertEquals("second attempt", service.updateTexts(5L, "Metrics / Portfolio", "new desc", null, null, null).getCompletionFeedback());
     }
 
     @Test
@@ -350,7 +359,7 @@ class FeatureRequestServiceTest {
     void testAdvanceReopened() {
         when(repository.findById(1L)).thenReturn(Optional.of(existing(Status.REOPENED, false)));
         when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-        assertEquals(Status.IN_PROGRESS, service.advance(1L).getStatus());
+        assertEquals(Status.IN_PROGRESS, service.advance(1L, null, null, false).getStatus());
     }
 
     @Test
@@ -409,9 +418,9 @@ class FeatureRequestServiceTest {
         assertEquals(2, service.activePage(0, 10, "  ", null, null, null).getTotalElements());
         assertEquals(1, service.activePage(0, 10, "chart", "toggle", null, null).getTotalElements());
         assertEquals(0, service.activePage(0, 10, "chart", "flicker", null, null).getTotalElements());
-        // Status filter narrows; unknown status is ignored.
+        // Status filter narrows; unknown status returns empty page.
         assertEquals(0, service.activePage(0, 10, null, null, "IN_PROGRESS", null).getTotalElements());
-        assertEquals(2, service.activePage(0, 10, null, null, "bogus", null).getTotalElements());
+        assertEquals(0, service.activePage(0, 10, null, null, "bogus", null).getTotalElements());
     }
 
     @Test
@@ -457,7 +466,7 @@ class FeatureRequestServiceTest {
     @Test
     @DisplayName("list delegates to most-recently-updated query")
     void testList() {
-        service.listAll();
+        service.listAll(null);
         verify(repository).findAllByOrderByUpdatedAtDesc();
     }
 
@@ -468,7 +477,7 @@ class FeatureRequestServiceTest {
         when(repository.findById(1L)).thenReturn(Optional.of(r));
         when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        FeatureRequest updated = service.updateTexts(1L, "Ideas / Table", "new **md**");
+        FeatureRequest updated = service.updateTexts(1L, "Ideas / Table", "new **md**", null, null, null);
         assertEquals("Ideas / Table", updated.getFeature());
         assertEquals("new **md**", updated.getDescription());
 
@@ -483,8 +492,8 @@ class FeatureRequestServiceTest {
         when(repository.maxPriorityByProject(any(), any())).thenReturn(0);
         when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        FeatureRequest first = service.create("Feature / One", "d1");
-        FeatureRequest second = service.create("Feature / Two", "d2");
+        FeatureRequest first = service.create("Feature / One", "d1", true, null, null);
+        FeatureRequest second = service.create("Feature / Two", "d2", true, null, null);
         assertNotNull(first.getUuid());
         assertNotNull(second.getUuid());
         assertNotEquals(first.getUuid(), second.getUuid());
@@ -496,10 +505,10 @@ class FeatureRequestServiceTest {
         when(repository.findOrderedByProject(any(), any())).thenReturn(new ArrayList<>(List.of(first)));
         when(repository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        service.updateTexts(1L, "Feature / Updated", "d1-new");
-        service.advance(1L); // OPEN -> IN_PROGRESS
-        service.advance(1L, "done"); // IN_PROGRESS -> COMPLETED
-        service.reopen(1L, "rework"); // COMPLETED -> REOPENED
+        service.updateTexts(1L, "Feature / Updated", "d1-new", null, null, null);
+        service.advance(1L, null, null, false); // OPEN -> IN_PROGRESS
+        service.advance(1L, "done", null, false); // IN_PROGRESS -> COMPLETED
+        service.reopen(1L, "rework", false); // COMPLETED -> REOPENED
         service.move(1L, "top");
         service.reorder(List.of(1L));
         assertEquals(originalUuid, first.getUuid());
@@ -533,13 +542,9 @@ class FeatureRequestServiceTest {
                 java.time.LocalDateTime.of(2026, 11, 14, 10, 15),
                 java.time.LocalDateTime.of(2026, 11, 14, 10, 15));
 
-        var openNeverCompleted = new AccuracyRow(4L, Status.OPEN, false, 0,
-                java.time.LocalDateTime.of(2026, 11, 14, 11, 0),
-                java.time.LocalDateTime.of(2026, 11, 14, 11, 0),
-                null);
-
+        // Repository WHERE clause already excludes OPEN rows with everCompleted=false and reopenCount=0.
         when(repository.findAccuracyRows(FeatureRequestService.ACCURACY_TRACKED_STATUSES))
-                .thenReturn(List.of(day1Done, day1Reopened, day2Verified, openNeverCompleted));
+                .thenReturn(List.of(day1Done, day1Reopened, day2Verified));
 
         var acc = service.getAccuracy();
         verify(repository, never()).findAll();
@@ -578,7 +583,7 @@ class FeatureRequestServiceTest {
         var settingsRepo = mock(ch.korotkevics.featurerequests.repository.FeatureRequestSettingsRepository.class);
         when(settingsRepo.findById(1L))
                 .thenReturn(Optional.of(new ch.korotkevics.featurerequests.domain.FeatureRequestSettings(2)));
-        var svc = new FeatureRequestService(repository, messagingTemplate, settingsRepo);
+        var svc = new FeatureRequestService(repository, messagingTemplate, settingsRepo, transactionTemplate);
 
         FeatureRequest r1 = existing(Status.OPEN, false);
         r1.setId(10L);
@@ -597,7 +602,7 @@ class FeatureRequestServiceTest {
 
         when(repository.findOrdered(any())).thenReturn(List.of(r1, r2, r3));
 
-        var batch = svc.getNextDispatchBatch();
+        var batch = svc.getNextDispatchBatch(null);
         @SuppressWarnings("unchecked")
         List<FeatureRequest> selected = (List<FeatureRequest>) batch.get("selected");
         @SuppressWarnings("unchecked")
@@ -615,7 +620,7 @@ class FeatureRequestServiceTest {
         var settingsRepo = mock(ch.korotkevics.featurerequests.repository.FeatureRequestSettingsRepository.class);
         when(settingsRepo.findById(1L))
                 .thenReturn(Optional.of(new ch.korotkevics.featurerequests.domain.FeatureRequestSettings(3)));
-        var svc = new FeatureRequestService(repository, messagingTemplate, settingsRepo);
+        var svc = new FeatureRequestService(repository, messagingTemplate, settingsRepo, transactionTemplate);
 
         FeatureRequest r1 = existing(Status.OPEN, false);
         r1.setId(20L);
@@ -630,7 +635,7 @@ class FeatureRequestServiceTest {
 
         when(repository.findOrdered(any())).thenReturn(List.of(r1, r2));
 
-        var batch = svc.getNextDispatchBatch();
+        var batch = svc.getNextDispatchBatch(null);
         @SuppressWarnings("unchecked")
         List<FeatureRequest> selected = (List<FeatureRequest>) batch.get("selected");
         assertEquals(1, selected.size());
@@ -641,7 +646,7 @@ class FeatureRequestServiceTest {
     void timeoutDefaultsTo180AndHotReloadExpiresStaleInProgressRequests() {
         var settingsRepo = mock(ch.korotkevics.featurerequests.repository.FeatureRequestSettingsRepository.class);
         when(settingsRepo.findById(1L)).thenReturn(Optional.empty());
-        var svc = new FeatureRequestService(repository, messagingTemplate, settingsRepo);
+        var svc = new FeatureRequestService(repository, messagingTemplate, settingsRepo, transactionTemplate);
 
         assertEquals(180, svc.getSettings().get("timeoutMinutes"));
 
@@ -658,11 +663,69 @@ class FeatureRequestServiceTest {
     }
 
     @Test
+    void broadcastInsideTransactionWaitsForCommit() {
+        var settingsRepo = mock(ch.korotkevics.featurerequests.repository.FeatureRequestSettingsRepository.class);
+        var svc = new FeatureRequestService(repository, messagingTemplate, settingsRepo, transactionTemplate);
+        FeatureRequest r = existing(Status.OPEN, false);
+        r.setId(70L);
+        when(repository.findById(70L)).thenReturn(Optional.of(r));
+        when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+        try {
+            svc.advance(70L, null, null, false);
+            verify(messagingTemplate, never()).convertAndSend(anyString(), any(Object.class));
+            org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(s -> s.afterCommit());
+            verify(messagingTemplate).convertAndSend(anyString(), any(Object.class));
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    void noPenaltyToggleIgnoredUnlessReopened() {
+        var settingsRepo = mock(ch.korotkevics.featurerequests.repository.FeatureRequestSettingsRepository.class);
+        var svc = new FeatureRequestService(repository, messagingTemplate, settingsRepo, transactionTemplate);
+        FeatureRequest r = existing(Status.COMPLETED, false);
+        r.setId(71L);
+        when(repository.findById(71L)).thenReturn(Optional.of(r));
+        when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        svc.updateTexts(71L, null, null, null, null, true);
+        svc.updateTexts(71L, null, null, null, null, false);
+        assertEquals(0, r.getReopenCount());
+    }
+
+    @Test
+    void unknownStatusFilterReturnsNothing() {
+        assertEquals(0, service.activePage(0, 10, null, null, "OPN", null).getTotalElements());
+        assertEquals(0, service.completedPage(0, 10, null, null, null, "OPN", null).getTotalElements());
+    }
+
+    @Test
+    void renumberingDoesNotResetTimeoutClock() {
+        var settingsRepo = mock(ch.korotkevics.featurerequests.repository.FeatureRequestSettingsRepository.class);
+        var svc = new FeatureRequestService(repository, messagingTemplate, settingsRepo, transactionTemplate);
+
+        FeatureRequest stuck = existing(Status.IN_PROGRESS, false);
+        stuck.setId(31L);
+        stuck.setStartedAt(java.time.LocalDateTime.now().minusMinutes(200));
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                stuck, "updatedAt", java.time.LocalDateTime.now());
+        when(repository.findOrdered(List.of(Status.IN_PROGRESS))).thenReturn(List.of(stuck));
+        when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        assertEquals(1, svc.expireTimedOutRequests(180));
+        assertEquals(Status.TIMED_OUT, stuck.getStatus());
+    }
+
+    @Test
     void nextDispatchBatchPrioritizesTimedOutFirstAndAdvanceResumesIt() {
         var settingsRepo = mock(ch.korotkevics.featurerequests.repository.FeatureRequestSettingsRepository.class);
         when(settingsRepo.findById(1L))
                 .thenReturn(Optional.of(new ch.korotkevics.featurerequests.domain.FeatureRequestSettings(1, 180)));
-        var svc = new FeatureRequestService(repository, messagingTemplate, settingsRepo);
+        var svc = new FeatureRequestService(repository, messagingTemplate, settingsRepo, transactionTemplate);
 
         FeatureRequest openFirst = existing(Status.OPEN, false);
         openFirst.setId(40L);
@@ -677,7 +740,7 @@ class FeatureRequestServiceTest {
         when(repository.findOrdered(List.of(Status.IN_PROGRESS))).thenReturn(List.of());
         when(repository.findOrdered(FeatureRequestService.ACTIVE_STATUSES)).thenReturn(List.of(openFirst, timedOutLater));
 
-        var batch = svc.getNextDispatchBatch();
+        var batch = svc.getNextDispatchBatch(null);
         @SuppressWarnings("unchecked")
         List<FeatureRequest> selected = (List<FeatureRequest>) batch.get("selected");
         assertEquals(1, selected.size());
@@ -685,7 +748,7 @@ class FeatureRequestServiceTest {
 
         when(repository.findById(41L)).thenReturn(Optional.of(timedOutLater));
         when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-        FeatureRequest resumed = svc.advance(41L);
+        FeatureRequest resumed = svc.advance(41L, null, null, false);
         assertEquals(Status.IN_PROGRESS, resumed.getStatus());
     }
 
@@ -694,7 +757,7 @@ class FeatureRequestServiceTest {
         var settingsRepo = mock(ch.korotkevics.featurerequests.repository.FeatureRequestSettingsRepository.class);
         when(settingsRepo.findById(1L))
                 .thenReturn(Optional.of(new ch.korotkevics.featurerequests.domain.FeatureRequestSettings(1, 180, true)));
-        var svc = new FeatureRequestService(repository, messagingTemplate, settingsRepo);
+        var svc = new FeatureRequestService(repository, messagingTemplate, settingsRepo, transactionTemplate);
 
         FeatureRequest active1 = existing(Status.OPEN, false);
         active1.setId(50L);
@@ -707,7 +770,7 @@ class FeatureRequestServiceTest {
         when(repository.findOrderedByProject(any(), eq(FeatureRequestService.ACTIVE_STATUSES))).thenReturn(List.of(active1));
         when(repository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        FeatureRequest reopened = svc.reopen(51L, "Try again");
+        FeatureRequest reopened = svc.reopen(51L, "Try again", false);
         assertEquals(Status.REOPENED, reopened.getStatus());
         assertEquals(2, reopened.getPriority());
         assertEquals(1, active1.getPriority());
@@ -725,13 +788,13 @@ class FeatureRequestServiceTest {
         when(repository.findOrderedByProject(any(), eq(FeatureRequestService.ACTIVE_STATUSES))).thenReturn(List.of());
         when(repository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        FeatureRequest done = service.advance(60L, "Straight to completed report");
+        FeatureRequest done = service.advance(60L, "Straight to completed report", null, false);
         assertEquals(Status.HUMAN_VERIFIED, done.getStatus());
         assertTrue(done.isEverCompleted());
         assertNotNull(done.getCompletedAt());
         assertEquals("Straight to completed report", done.getCompletionFeedback());
 
-        FeatureRequest reopened = service.reopen(60L, "Need a tweak");
+        FeatureRequest reopened = service.reopen(60L, "Need a tweak", false);
         assertEquals(Status.REOPENED, reopened.getStatus());
         assertEquals(1, reopened.getReopenCount());
         assertTrue(reopened.getDescription().contains("Need a tweak"));
@@ -788,7 +851,7 @@ class FeatureRequestServiceTest {
         var stored = new ch.korotkevics.featurerequests.domain.FeatureRequestSettings(1, 180, false);
         when(settingsRepo.findById(1L)).thenReturn(Optional.of(stored));
         when(settingsRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
-        var svc = new FeatureRequestService(repository, messagingTemplate, settingsRepo);
+        var svc = new FeatureRequestService(repository, messagingTemplate, settingsRepo, transactionTemplate);
 
         assertEquals("active", svc.getSettings().get("lastSubTab"));
 

@@ -100,6 +100,10 @@ public class FeatureRequest {
     @Column
     private LocalDateTime completedAt;
 
+    /** When the request last entered IN_PROGRESS; unaffected by priority renumbering. */
+    @Column
+    private LocalDateTime startedAt;
+
     @PrePersist
     void onCreate() {
         if (uuid == null) {
@@ -254,5 +258,13 @@ public class FeatureRequest {
 
     public void setCompletedAt(LocalDateTime completedAt) {
         this.completedAt = completedAt;
+    }
+
+    public LocalDateTime getStartedAt() {
+        return startedAt;
+    }
+
+    public void setStartedAt(LocalDateTime startedAt) {
+        this.startedAt = startedAt;
     }
 }

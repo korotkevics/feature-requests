@@ -15,6 +15,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
@@ -50,16 +52,6 @@ public class FeatureRequestService {
     private final TransactionTemplate transactionTemplate;
     private final ConcurrentHashMap<String, ReentrantLock> projectCreateLocks = new ConcurrentHashMap<>();
 
-    public FeatureRequestService(FeatureRequestRepository repository, SimpMessagingTemplate messagingTemplate) {
-        this(repository, messagingTemplate, null, null);
-    }
-
-    public FeatureRequestService(FeatureRequestRepository repository,
-                                 SimpMessagingTemplate messagingTemplate,
-                                 FeatureRequestSettingsRepository settingsRepository) {
-        this(repository, messagingTemplate, settingsRepository, null);
-    }
-
     @Autowired
     public FeatureRequestService(FeatureRequestRepository repository,
                                  SimpMessagingTemplate messagingTemplate,
@@ -84,7 +76,18 @@ public class FeatureRequestService {
                     .toList();
             safePayload = Map.of("ids", ids);
         }
-        messagingTemplate.convertAndSend(REQUESTS_TOPIC, safePayload);
+        Object toSend = safePayload;
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            // send after commit so a client reloading on the ping sees the saved state
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    messagingTemplate.convertAndSend(REQUESTS_TOPIC, toSend);
+                }
+            });
+        } else {
+            messagingTemplate.convertAndSend(REQUESTS_TOPIC, toSend);
+        }
     }
 
     public static final List<Status> ACTIVE_STATUSES = List.of(
@@ -92,10 +95,6 @@ public class FeatureRequestService {
     public static final List<Status> STAGED_STATUSES = List.of(Status.COMPLETED);
     public static final List<Status> DONE_STATUSES = List.of(Status.HUMAN_VERIFIED);
     public static final List<Status> ACCURACY_TRACKED_STATUSES = List.of(Status.COMPLETED, Status.HUMAN_VERIFIED);
-
-    public List<FeatureRequest> listAll() {
-        return listAll(null);
-    }
 
     public List<FeatureRequest> listAll(String project) {
         List<FeatureRequest> all = repository.findAllByOrderByUpdatedAtDesc();
@@ -122,10 +121,6 @@ public class FeatureRequestService {
      * Optional per-column fuzzy filters (feature, description) and status filter
      * apply across ALL rows before paging, so search spans every page.
      */
-    public Page<FeatureRequest> activePage(int page, int size) {
-        return activePage(page, size, null, null, null, null);
-    }
-
     public Page<FeatureRequest> activePage(int page, int size, String featureQuery, String descriptionQuery,
             String status, String project) {
         String cleanProject = normalizeProjectFilter(project);
@@ -143,10 +138,6 @@ public class FeatureRequestService {
     /**
      * Staged table: COMPLETED (awaiting human verification), most recently updated first.
      */
-    public Page<FeatureRequest> stagedPage(int page, int size) {
-        return stagedPage(page, size, null, null, null, null, null);
-    }
-
     public Page<FeatureRequest> stagedPage(int page, int size, String featureQuery, String descriptionQuery,
             String feedbackQuery, String status, String project) {
         return pagedByStatuses(STAGED_STATUSES, page, size, featureQuery, descriptionQuery, feedbackQuery, status, project);
@@ -157,10 +148,6 @@ public class FeatureRequestService {
      * Optional per-column fuzzy filters (feature, description, feedback) and
      * status filter apply across ALL rows before paging, so search spans every page.
      */
-    public Page<FeatureRequest> completedPage(int page, int size) {
-        return completedPage(page, size, null, null, null, null, null);
-    }
-
     public Page<FeatureRequest> completedPage(int page, int size, String featureQuery, String descriptionQuery,
             String feedbackQuery, String status, String project) {
         return pagedByStatuses(DONE_STATUSES, page, size, featureQuery, descriptionQuery, feedbackQuery, status, project);
@@ -172,7 +159,7 @@ public class FeatureRequestService {
         int safeSize = Math.max(1, Math.min(size, 100));
         PageRequest pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Order.desc("updatedAt")));
         Status only = parseStatus(status);
-        if (only != null && !statuses.contains(only)) {
+        if (isUnknownStatus(status, only) || (only != null && !statuses.contains(only))) {
             return org.springframework.data.domain.Page.empty(pageable);
         }
         List<Status> targetStatuses = only != null ? List.of(only) : statuses;
@@ -226,6 +213,9 @@ public class FeatureRequestService {
     private List<FeatureRequest> filterRequests(List<FeatureRequest> rows, String featureQuery,
             String descriptionQuery, String feedbackQuery, String status) {
         Status only = parseStatus(status);
+        if (isUnknownStatus(status, only)) {
+            return List.of();
+        }
         List<String> featureTokens = tokenize(featureQuery);
         List<String> descriptionTokens = tokenize(descriptionQuery);
         List<String> feedbackTokens = tokenize(feedbackQuery);
@@ -247,12 +237,17 @@ public class FeatureRequestService {
         return out;
     }
 
+    /** A non-blank status filter that matches no Status: callers return nothing instead of everything. */
+    private static boolean isUnknownStatus(String status, Status parsed) {
+        return parsed == null && status != null && !status.isBlank();
+    }
+
     private Status parseStatus(String status) {
         if (status == null || status.isBlank()) {
             return null;
         }
         try {
-            return Status.valueOf(status.trim().toUpperCase());
+            return Status.valueOf(status.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
             return null;
         }
@@ -262,7 +257,7 @@ public class FeatureRequestService {
         if (query == null || query.isBlank()) {
             return List.of();
         }
-        return List.of(query.trim().toLowerCase().split("\\s+"));
+        return List.of(query.trim().toLowerCase(Locale.ROOT).split("\\s+"));
     }
 
     /**
@@ -277,7 +272,7 @@ public class FeatureRequestService {
             return true;
         }
         String stripped = field == null ? "" : DATA_IMAGE_URL_PATTERN.matcher(field).replaceAll("");
-        String lower = stripped.toLowerCase();
+        String lower = stripped.toLowerCase(Locale.ROOT);
         List<String> words = new ArrayList<>();
         for (String w : lower.split("[^a-z0-9]+")) {
             if (!w.isBlank()) {
@@ -336,10 +331,6 @@ public class FeatureRequestService {
         return prev[m];
     }
 
-    public FeatureRequest create(String feature, String description) {
-        return create(feature, description, true, null, null);
-    }
-
     public FeatureRequest create(String feature, String description, Boolean parallelizable, Boolean straightToCompleted, String project) {
         if (feature == null || feature.isBlank()) {
             throw new IllegalArgumentException("Feature must not be blank");
@@ -356,9 +347,7 @@ public class FeatureRequestService {
         lock.lock();
         FeatureRequest saved;
         try {
-            saved = transactionTemplate != null
-                    ? transactionTemplate.execute(status -> createInternal(cleanFeature, description, parallelizable, straightToCompleted, normalizedProject))
-                    : createInternal(cleanFeature, description, parallelizable, straightToCompleted, normalizedProject);
+            saved = transactionTemplate.execute(status -> createInternal(cleanFeature, description, parallelizable, straightToCompleted, normalizedProject));
         } finally {
             lock.unlock();
         }
@@ -450,7 +439,7 @@ public class FeatureRequestService {
         if (!ACTIVE_STATUSES.contains(request.getStatus())) {
             throw new IllegalStateException("Only active requests can be reprioritized");
         }
-        String dir = direction != null ? direction.trim().toLowerCase() : null;
+        String dir = direction != null ? direction.trim().toLowerCase(Locale.ROOT) : null;
         if (!"up".equals(dir) && !"down".equals(dir) && !"top".equals(dir) && !"bottom".equals(dir)) {
             throw new IllegalArgumentException("direction must be one of up, down, top, bottom");
         }
@@ -485,11 +474,6 @@ public class FeatureRequestService {
     }
 
     @Transactional
-    public FeatureRequest updateTexts(Long id, String feature, String description) {
-        return updateTexts(id, feature, description, null, null, null);
-    }
-
-    @Transactional
     public FeatureRequest updateTexts(Long id, String feature, String description, Boolean parallelizable, Boolean straightToCompleted, Boolean lastReopenNoPenalty) {
         FeatureRequest request = getOrThrow(id);
         if (feature != null && !feature.isBlank()) {
@@ -508,7 +492,8 @@ public class FeatureRequestService {
         if (straightToCompleted != null) {
             request.setStraightToCompleted(straightToCompleted);
         }
-        if (lastReopenNoPenalty != null && lastReopenNoPenalty != request.isLastReopenNoPenalty()) {
+        if (lastReopenNoPenalty != null && request.getStatus() == Status.REOPENED
+                && lastReopenNoPenalty != request.isLastReopenNoPenalty()) {
             request.setLastReopenNoPenalty(lastReopenNoPenalty);
             if (lastReopenNoPenalty) {
                 request.setReopenCount(Math.max(0, request.getReopenCount() - 1));
@@ -519,17 +504,6 @@ public class FeatureRequestService {
         FeatureRequest saved = repository.save(request);
         broadcast(saved);
         return saved;
-    }
-
-    /** Advances one step without feedback. Kept for call sites that only move the status. */
-    @Transactional
-    public FeatureRequest advance(Long id) {
-        return advance(id, null, null, false);
-    }
-
-    @Transactional
-    public FeatureRequest advance(Long id, String feedback) {
-        return advance(id, feedback, null, false);
     }
 
     /**
@@ -575,6 +549,9 @@ public class FeatureRequestService {
             request.setEverCompleted(true);
             request.setCompletionFeedback(feedback.trim());
         }
+        if (next == Status.IN_PROGRESS) {
+            request.setStartedAt(java.time.LocalDateTime.now());
+        }
         request.setStatus(next);
         FeatureRequest saved = repository.save(request);
         if (ACTIVE_STATUSES.contains(current) && !ACTIVE_STATUSES.contains(next)) {
@@ -612,11 +589,6 @@ public class FeatureRequestService {
      * Any prior completion feedback is archived chronologically into the description
      * before appending the reopen note, and completionFeedback is cleared for the next pass.
      */
-    @Transactional
-    public FeatureRequest reopen(Long id, String comment) {
-        return reopen(id, comment, false);
-    }
-
     @Transactional
     public FeatureRequest reopen(Long id, String comment, boolean noPenalty) {
         FeatureRequest request = getOrThrow(id);
@@ -709,9 +681,11 @@ public class FeatureRequestService {
     public static final int DEFAULT_TIMEOUT_MINUTES = 180;
 
     public Map<String, Object> getSettings() {
-        FeatureRequestSettings settings = settingsRepository == null
-                ? new FeatureRequestSettings(1, DEFAULT_TIMEOUT_MINUTES, false)
-                : settingsRepository.findById(1L).orElseGet(() -> new FeatureRequestSettings(1, DEFAULT_TIMEOUT_MINUTES, false));
+        FeatureRequestSettings settings = settingsRepository.findById(1L).orElseGet(() -> new FeatureRequestSettings(1, DEFAULT_TIMEOUT_MINUTES, false));
+        return toMap(settings);
+    }
+
+    private static Map<String, Object> toMap(FeatureRequestSettings settings) {
         return Map.of(
                 "allowedParallelization", Math.max(1, settings.getAllowedParallelization()),
                 "timeoutMinutes", Math.max(1, settings.getTimeoutMinutes()),
@@ -722,9 +696,7 @@ public class FeatureRequestService {
 
     @Transactional
     public Map<String, Object> updateSettings(Integer allowedParallelization, Integer timeoutMinutes, Boolean reopenToBottom, String lastSubTab) {
-        FeatureRequestSettings settings = settingsRepository == null
-                ? new FeatureRequestSettings(1, DEFAULT_TIMEOUT_MINUTES, false)
-                : settingsRepository.findById(1L).orElseGet(() -> new FeatureRequestSettings(1, DEFAULT_TIMEOUT_MINUTES, false));
+        FeatureRequestSettings settings = settingsRepository.findById(1L).orElseGet(() -> new FeatureRequestSettings(1, DEFAULT_TIMEOUT_MINUTES, false));
         if (allowedParallelization != null) {
             settings.setAllowedParallelization(Math.max(1, allowedParallelization));
         }
@@ -737,15 +709,8 @@ public class FeatureRequestService {
         if (FeatureRequestSettings.isValidSubTab(lastSubTab)) {
             settings.setLastSubTab(lastSubTab);
         }
-        if (settingsRepository != null) {
-            settingsRepository.save(settings);
-        }
-        Map<String, Object> payload = Map.of(
-                "allowedParallelization", Math.max(1, settings.getAllowedParallelization()),
-                "timeoutMinutes", Math.max(1, settings.getTimeoutMinutes()),
-                "reopenToBottom", settings.isReopenToBottom(),
-                "lastSubTab", settings.getLastSubTab()
-        );
+        settingsRepository.save(settings);
+        Map<String, Object> payload = toMap(settings);
         broadcast(payload);
         expireTimedOutRequests(Math.max(1, settings.getTimeoutMinutes()));
         return payload;
@@ -764,7 +729,8 @@ public class FeatureRequestService {
         List<FeatureRequest> inProgress = repository.findOrdered(List.of(Status.IN_PROGRESS));
         int expiredCount = 0;
         for (FeatureRequest r : inProgress) {
-            java.time.LocalDateTime since = r.getUpdatedAt() != null ? r.getUpdatedAt() : r.getCreatedAt();
+            java.time.LocalDateTime since = r.getStartedAt() != null ? r.getStartedAt()
+                    : r.getUpdatedAt() != null ? r.getUpdatedAt() : r.getCreatedAt(); // legacy rows have no startedAt
             if (since != null && since.isBefore(cutoff)) {
                 r.setStatus(Status.TIMED_OUT);
                 FeatureRequest saved = repository.save(r);
@@ -785,10 +751,6 @@ public class FeatureRequestService {
                 ? repository.findAccuracyRowsByProject(cleanProject, ACCURACY_TRACKED_STATUSES)
                 : repository.findAccuracyRows(ACCURACY_TRACKED_STATUSES);
         List<AccuracyRow> tracked = rows.stream()
-                .filter(r -> r.everCompleted()
-                        || r.status() == Status.COMPLETED
-                        || r.status() == Status.HUMAN_VERIFIED
-                        || r.reopenCount() > 0)
                 .sorted(java.util.Comparator.comparing(r ->
                         r.completedAt() != null ? r.completedAt()
                                 : (r.updatedAt() != null ? r.updatedAt() : r.createdAt())))
@@ -837,11 +799,6 @@ public class FeatureRequestService {
      * Computes the deterministic next batch of requests to dispatch in strict priority order,
      * respecting allowedParallelization, parallelizable=false barriers, onHold flags, and same-scope collisions.
      */
-    @Transactional
-    public Map<String, Object> getNextDispatchBatch() {
-        return getNextDispatchBatch(null);
-    }
-
     @Transactional
     public Map<String, Object> getNextDispatchBatch(String project) {
         Map<String, Object> settings = getSettings();

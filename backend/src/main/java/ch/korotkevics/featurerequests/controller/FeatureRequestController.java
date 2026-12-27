@@ -49,7 +49,7 @@ public class FeatureRequestController {
             @RequestParam(required = false) String description,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String project) {
-        return service.activePage(page, clampSize(size), feature, description, status, project);
+        return service.activePage(page, size, feature, description, status, project);
     }
 
     /**
@@ -67,7 +67,7 @@ public class FeatureRequestController {
             @RequestParam(required = false) String feedback,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String project) {
-        return service.stagedPage(page, clampSize(size), feature, description, feedback, status, project);
+        return service.stagedPage(page, size, feature, description, feedback, status, project);
     }
 
     /**
@@ -85,7 +85,7 @@ public class FeatureRequestController {
             @RequestParam(required = false) String feedback,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String project) {
-        return service.completedPage(page, clampSize(size), feature, description, feedback, status, project);
+        return service.completedPage(page, size, feature, description, feedback, status, project);
     }
 
     /** Distinct statuses present globally (for the UI status filter dropdowns). */
@@ -228,10 +228,6 @@ public class FeatureRequestController {
         return ResponseEntity.status(status).body(Map.of("error", message));
     }
 
-    private static int clampSize(int size) {
-        return Math.max(1, Math.min(size, 100));
-    }
-
     /**
      * Machine-readable announcement of this API for LLM coding tools.
      * Fetch this first; it describes every endpoint, the status workflow and the
@@ -248,7 +244,7 @@ public class FeatureRequestController {
                 + "long-press suggestion capture in the web UI). An LLM coding tool uses this API to read "
                 + "open tasks, implement them, and move them through the workflow.");
         guide.put("baseUrl", "/api/requests");
-        guide.put("statusFlow", List.of("OPEN", "IN_PROGRESS", "COMPLETED", "HUMAN_VERIFIED", "REOPENED"));
+        guide.put("statusFlow", List.of("OPEN", "IN_PROGRESS", "COMPLETED", "HUMAN_VERIFIED", "REOPENED", "TIMED_OUT"));
         guide.put("rules", List.of(
                 "Advance strictly one step at a time via POST /{id}/advance: OPEN -> IN_PROGRESS -> COMPLETED -> HUMAN_VERIFIED. REOPENED advances back to IN_PROGRESS.",
                 "The web UI has no advance buttons: the LLM agent owns all advancement (the human drives it from the command line).",
@@ -268,7 +264,7 @@ public class FeatureRequestController {
                 "uuid", "UUID string (read-only, unique, immutable)",
                 "feature", "string, required on create, e.g. 'Overview / P&L Chart'",
                 "description", "string (Markdown), optional",
-                "status", "one of OPEN, IN_PROGRESS, COMPLETED, HUMAN_VERIFIED, REOPENED (read-only, changed via advance/reopen)",
+                "status", "one of OPEN, IN_PROGRESS, COMPLETED, HUMAN_VERIFIED, REOPENED, TIMED_OUT (read-only, changed via advance/reopen)",
                 "onHold", "boolean (changed via POST /{id}/hold)",
                 "completionFeedback", "string (Markdown), read-only completion report written by the LLM when moving to COMPLETED; shown in the UI, never set via PATCH /{id}",
                 "priority", "integer 1..n, position in the active table (null for pre-priority rows; changed via POST /order)",

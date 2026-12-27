@@ -54,6 +54,43 @@ class TestMcpServer(unittest.TestCase):
             mcp_server.tool_requests_hold({"id": 5, "on_hold": True})
             mock_http.assert_called_once_with("5/hold", method="POST", payload={"onHold": True})
 
+    def test_load_config_warns_on_invalid_json(self):
+        import io
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, ".feature-requests.json"), "w") as f:
+                f.write("{bad")
+            prev = os.getcwd()
+            err = io.StringIO()
+            try:
+                os.chdir(tmp)
+                with patch("sys.stderr", err):
+                    _, project = mcp_server._load_config()
+            finally:
+                os.chdir(prev)
+        self.assertIsNone(project)
+        self.assertIn("invalid", err.getvalue())
+
+    def test_main_replies_parse_error_on_malformed_line(self):
+        import io
+        out = io.StringIO()
+        with patch("sys.stdin", io.StringIO("{not json\n")), patch("sys.stdout", out):
+            mcp_server.main()
+        self.assertEqual(json.loads(out.getvalue())["error"]["code"], -32700)
+
+    def test_advance_passes_verify(self):
+        with patch.object(mcp_server, "_requests_http_request", return_value={}) as mock_http:
+            mcp_server.tool_requests_advance({"id": 5, "verify": True})
+            mock_http.assert_called_once_with("5/advance", method="POST", payload={"verify": True})
+
+    def test_main_survives_bad_tool_argument(self):
+        import io
+        line = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                           "params": {"name": "requests_create", "arguments": {"feature": 123}}})
+        out = io.StringIO()
+        with patch("sys.stdin", io.StringIO(line + "\n")), patch("sys.stdout", out):
+            mcp_server.main()
+        self.assertIn("Error:", json.loads(out.getvalue())["result"]["content"][0]["text"])
+
 
 if __name__ == "__main__":
     unittest.main()

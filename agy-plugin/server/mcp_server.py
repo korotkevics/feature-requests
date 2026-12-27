@@ -16,7 +16,9 @@ def _load_config():
         try:
             with open(cfg_path, "r", encoding="utf-8") as f:
                 file_cfg = json.load(f) or {}
-        except Exception:
+        except Exception as e:
+            # stdout is the JSON-RPC channel, so warn on stderr
+            print(f"feature-requests: ignoring invalid {cfg_path}: {e}", file=sys.stderr)
             file_cfg = {}
     api_url = (
         os.environ.get("FEATURE_REQUESTS_URL")
@@ -122,7 +124,7 @@ def tool_requests_advance(arguments):
     req_id = arguments.get("id")
     if req_id is None:
         return "Error: 'id' is required."
-    payload = {"feedback": arguments["feedback"]} if arguments.get("feedback") else None
+    payload = {k: arguments[k] for k in ("feedback", "verify") if arguments.get(k)} or None
     return _call_requests(lambda: _requests_http_request(f"{req_id}/advance", method="POST", payload=payload))
 
 
@@ -220,7 +222,8 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "id": {"type": "integer"},
-                "feedback": {"type": "string"}
+                "feedback": {"type": "string"},
+                "verify": {"type": "boolean", "description": "Set true only after explicit human confirmation, to advance COMPLETED -> HUMAN_VERIFIED."}
             },
             "required": ["id"]
         }
@@ -301,6 +304,9 @@ def main():
         try:
             req = json.loads(line)
         except Exception:
+            resp = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}
+            sys.stdout.write(json.dumps(resp) + "\n")
+            sys.stdout.flush()
             continue
         req_id = req.get("id")
         method = req.get("method")
@@ -323,7 +329,10 @@ def main():
             name = params.get("name")
             args = params.get("arguments") or {}
             fn = DISPATCH.get(name)
-            text = fn(args) if fn else f"Error: unknown tool '{name}'"
+            try:
+                text = fn(args) if fn else f"Error: unknown tool '{name}'"
+            except Exception as e:  # a bad argument must not kill the stdio loop
+                text = f"Error: {e}"
             resp = {
                 "jsonrpc": "2.0",
                 "id": req_id,
