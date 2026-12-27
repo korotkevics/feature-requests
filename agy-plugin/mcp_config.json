@@ -4,7 +4,7 @@
       "command": "python3",
       "args": [
         "-c",
-        "import os, sys; p = [p for p in ['.agents/plugins/feature-requests/server/mcp_server.py', os.path.expanduser('~/.agents/plugins/feature-requests/server/mcp_server.py'), os.path.expanduser('~/IdeaProjects/feature-requests/agy-plugin/server/mcp_server.py')] if os.path.exists(p)][0]; os.execv(sys.executable, [sys.executable, p] + sys.argv[1:])"
+        "import os, sys; paths = ['.agents/plugins/feature-requests/server/mcp_server.py', os.path.expanduser('~/.gemini/config/plugins/feature-requests/server/mcp_server.py'), os.path.expanduser('~/.agents/plugins/feature-requests/server/mcp_server.py')]; p = next((x for x in paths if os.path.exists(x)), None); sys.exit('feature-requests mcp_server.py not found in: ' + ', '.join(paths)) if not p else os.execv(sys.executable, [sys.executable, p] + sys.argv[1:])"
       ]
     }
   }

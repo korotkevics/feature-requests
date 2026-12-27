@@ -7,7 +7,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,7 +21,7 @@ import java.util.NoSuchElementException;
  * machine-readable announcement of this whole API (endpoints, schemas, workflow).
  */
 @RestController
-@RequestMapping({"/api/requests", "/api/maintenance/requests"})
+@RequestMapping("/api/requests")
 public class FeatureRequestController {
 
     private final FeatureRequestService service;
@@ -50,7 +49,7 @@ public class FeatureRequestController {
             @RequestParam(required = false) String description,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String project) {
-        return service.activePage(page, Math.min(size, 100), feature, description, status, project);
+        return service.activePage(page, clampSize(size), feature, description, status, project);
     }
 
     /**
@@ -68,7 +67,7 @@ public class FeatureRequestController {
             @RequestParam(required = false) String feedback,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String project) {
-        return service.stagedPage(page, Math.min(size, 100), feature, description, feedback, status, project);
+        return service.stagedPage(page, clampSize(size), feature, description, feedback, status, project);
     }
 
     /**
@@ -86,7 +85,7 @@ public class FeatureRequestController {
             @RequestParam(required = false) String feedback,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String project) {
-        return service.completedPage(page, Math.min(size, 100), feature, description, feedback, status, project);
+        return service.completedPage(page, clampSize(size), feature, description, feedback, status, project);
     }
 
     /** Distinct statuses present globally (for the UI status filter dropdowns). */
@@ -103,11 +102,7 @@ public class FeatureRequestController {
 
     @GetMapping("/{id}")
     public FeatureRequest getById(@PathVariable Long id) {
-        try {
-            return service.getById(id);
-        } catch (NoSuchElementException e) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage(), e);
-        }
+        return service.getById(id);
     }
 
     /**
@@ -116,11 +111,7 @@ public class FeatureRequestController {
      */
     @PostMapping("/order")
     public List<FeatureRequest> reorder(@RequestBody Map<String, List<Long>> body) {
-        try {
-            return service.reorder(body != null ? body.get("ids") : null);
-        } catch (IllegalArgumentException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
-        }
+        return service.reorder(body != null ? body.get("ids") : null);
     }
 
     /**
@@ -130,44 +121,28 @@ public class FeatureRequestController {
      */
     @PostMapping("/{id}/move")
     public FeatureRequest move(@PathVariable Long id, @RequestBody(required = false) Map<String, String> body) {
-        try {
-            String direction = body != null ? body.get("direction") : null;
-            return service.move(id, direction);
-        } catch (NoSuchElementException e) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage(), e);
-        } catch (IllegalArgumentException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
-        } catch (IllegalStateException | ObjectOptimisticLockingFailureException e) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, e.getMessage(), e);
-        }
+        String direction = body != null ? body.get("direction") : null;
+        return service.move(id, direction);
     }
 
     @PostMapping
     public FeatureRequest create(@RequestBody Map<String, Object> body) {
-        try {
-            String feature = body != null && body.get("feature") != null ? body.get("feature").toString() : null;
-            String description = body != null && body.get("description") != null ? body.get("description").toString() : null;
-            String project = body != null && body.get("project") != null ? body.get("project").toString() : null;
-            Boolean parallelizable = body != null && body.get("parallelizable") instanceof Boolean b ? b : null;
-            Boolean straightToCompleted = body != null && body.get("straightToCompleted") instanceof Boolean b ? b : null;
-            return service.create(feature, description, parallelizable, straightToCompleted, project);
-        } catch (IllegalArgumentException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
-        }
+        String feature = body != null && body.get("feature") != null ? body.get("feature").toString() : null;
+        String description = body != null && body.get("description") != null ? body.get("description").toString() : null;
+        String project = body != null && body.get("project") != null ? body.get("project").toString() : null;
+        Boolean parallelizable = body != null && body.get("parallelizable") instanceof Boolean b ? b : null;
+        Boolean straightToCompleted = body != null && body.get("straightToCompleted") instanceof Boolean b ? b : null;
+        return service.create(feature, description, parallelizable, straightToCompleted, project);
     }
 
     @PatchMapping("/{id}")
     public FeatureRequest updateTexts(@PathVariable Long id, @RequestBody Map<String, Object> body) {
-        try {
-            String feature = body != null && body.get("feature") != null ? body.get("feature").toString() : null;
-            String description = body != null && body.get("description") != null ? body.get("description").toString() : null;
-            Boolean parallelizable = body != null && body.get("parallelizable") instanceof Boolean b ? b : null;
-            Boolean straightToCompleted = body != null && body.get("straightToCompleted") instanceof Boolean b ? b : null;
-            Boolean lastReopenNoPenalty = body != null && body.get("lastReopenNoPenalty") instanceof Boolean b ? b : null;
-            return service.updateTexts(id, feature, description, parallelizable, straightToCompleted, lastReopenNoPenalty);
-        } catch (NoSuchElementException e) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage(), e);
-        }
+        String feature = body != null && body.get("feature") != null ? body.get("feature").toString() : null;
+        String description = body != null && body.get("description") != null ? body.get("description").toString() : null;
+        Boolean parallelizable = body != null && body.get("parallelizable") instanceof Boolean b ? b : null;
+        Boolean straightToCompleted = body != null && body.get("straightToCompleted") instanceof Boolean b ? b : null;
+        Boolean lastReopenNoPenalty = body != null && body.get("lastReopenNoPenalty") instanceof Boolean b ? b : null;
+        return service.updateTexts(id, feature, description, parallelizable, straightToCompleted, lastReopenNoPenalty);
     }
 
     @GetMapping("/settings")
@@ -203,56 +178,58 @@ public class FeatureRequestController {
     }
 
     @PostMapping("/{id}/advance")
-    public FeatureRequest advance(@PathVariable Long id, @RequestBody(required = false) Map<String, String> body) {
-        try {
-            String feedback = body != null ? body.get("feedback") : null;
-            return service.advance(id, feedback);
-        } catch (NoSuchElementException e) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage(), e);
-        } catch (IllegalArgumentException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
-        } catch (IllegalStateException | ObjectOptimisticLockingFailureException e) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, e.getMessage(), e);
-        }
+    public FeatureRequest advance(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body) {
+        String feedback = body != null && body.get("feedback") != null ? body.get("feedback").toString() : null;
+        String expectedStatus = body != null && body.get("expectedStatus") != null
+                ? body.get("expectedStatus").toString()
+                : null;
+        Object rawVerify = body != null ? body.get("verify") : null;
+        boolean verify = Boolean.TRUE.equals(rawVerify)
+                || (rawVerify instanceof String s && Boolean.parseBoolean(s.trim()));
+        return service.advance(id, feedback, expectedStatus, verify);
     }
 
     @PostMapping("/{id}/reopen")
     public FeatureRequest reopen(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body) {
-        try {
-            Object rawComment = body != null ? body.get("comment") : null;
-            String comment = rawComment != null ? String.valueOf(rawComment) : null;
-            boolean noPenalty = body != null && Boolean.TRUE.equals(body.get("noPenalty"));
-            return service.reopen(id, comment, noPenalty);
-        } catch (NoSuchElementException e) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage(), e);
-        } catch (IllegalArgumentException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
-        } catch (IllegalStateException | ObjectOptimisticLockingFailureException e) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, e.getMessage(), e);
-        }
+        Object rawComment = body != null ? body.get("comment") : null;
+        String comment = rawComment != null ? String.valueOf(rawComment) : null;
+        boolean noPenalty = body != null && Boolean.TRUE.equals(body.get("noPenalty"));
+        return service.reopen(id, comment, noPenalty);
     }
 
     @PostMapping("/{id}/hold")
     public FeatureRequest setOnHold(@PathVariable Long id, @RequestBody Map<String, Boolean> body) {
-        try {
-            return service.setOnHold(id, Boolean.TRUE.equals(body.get("onHold")));
-        } catch (NoSuchElementException e) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage(), e);
-        } catch (IllegalArgumentException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
-        } catch (IllegalStateException | ObjectOptimisticLockingFailureException e) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, e.getMessage(), e);
-        }
+        return service.setOnHold(id, body != null && Boolean.TRUE.equals(body.get("onHold")));
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
-        try {
-            service.delete(id);
-            return ResponseEntity.noContent().build();
-        } catch (NoSuchElementException e) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage(), e);
-        }
+        service.delete(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<Map<String, String>> handleBadRequest(IllegalArgumentException e) {
+        return errorResponse(HttpStatus.BAD_REQUEST, e);
+    }
+
+    @ExceptionHandler(NoSuchElementException.class)
+    public ResponseEntity<Map<String, String>> handleNotFound(NoSuchElementException e) {
+        return errorResponse(HttpStatus.NOT_FOUND, e);
+    }
+
+    @ExceptionHandler({IllegalStateException.class, ObjectOptimisticLockingFailureException.class})
+    public ResponseEntity<Map<String, String>> handleConflict(Exception e) {
+        return errorResponse(HttpStatus.CONFLICT, e);
+    }
+
+    private ResponseEntity<Map<String, String>> errorResponse(HttpStatus status, Exception e) {
+        String message = e.getMessage() != null ? e.getMessage() : status.getReasonPhrase();
+        return ResponseEntity.status(status).body(Map.of("error", message));
+    }
+
+    private static int clampSize(int size) {
+        return Math.max(1, Math.min(size, 100));
     }
 
     /**
@@ -310,8 +287,10 @@ public class FeatureRequestController {
                         "description", "Edit feature and/or description text.",
                         "body", Map.of("feature", "New breadcrumb", "description", "Updated **Markdown**.")),
                 Map.of("method", "POST", "path", "/api/requests/{id}/advance",
-                        "description", "Move exactly one step forward in the status flow (REOPENED goes back to IN_PROGRESS). 409 when on hold or already verified.",
-                        "body", Map.of("feedback", "optional, stored as read-only completionFeedback only when this step lands on COMPLETED")),
+                        "description", "Move exactly one step forward in the status flow (REOPENED goes back to IN_PROGRESS). 409 when on hold, already verified, expectedStatus mismatches, or advancing COMPLETED -> HUMAN_VERIFIED without verify=true or expectedStatus='COMPLETED'.",
+                        "body", Map.of("feedback", "optional, stored as read-only completionFeedback only when this step lands on COMPLETED",
+                                "expectedStatus", "optional guard status (409 on mismatch)",
+                                "verify", "optional boolean, required (or expectedStatus='COMPLETED') to advance COMPLETED -> HUMAN_VERIFIED")),
                 Map.of("method", "POST", "path", "/api/requests/{id}/reopen",
                         "description", "Move a COMPLETED or HUMAN_VERIFIED request to REOPENED for another iteration. 409 otherwise.",
                         "body", Map.of("comment", "optional: why it is reopened, appended to the description")),

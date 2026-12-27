@@ -17,6 +17,13 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
-        registry.addEndpoint("/ws-requests", "/ws-maintenance").setAllowedOriginPatterns("*");
+        registry.addEndpoint("/ws-requests")
+                .setAllowedOriginPatterns(
+                        "http://*.localhost",
+                        "https://*.localhost",
+                        "http://*.test",
+                        "http://localhost:*",
+                        "http://127.0.0.1:*"
+                );
     }
 }

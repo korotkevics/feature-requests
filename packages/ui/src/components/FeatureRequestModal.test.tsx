@@ -105,4 +105,35 @@ describe('FeatureRequestModal image support', () => {
     expect(dialog.style.transform).toBe('translate(45px, 30px)');
     host.remove();
   });
+
+  it('accepts AVIF images and rejects unsupported image MIME types like SVG and BMP', async () => {
+    render(
+      <FeatureRequestModal
+        show={true}
+        onHide={vi.fn()}
+        onSubmit={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+
+    const input = screen.getByLabelText('Attach image') as HTMLInputElement;
+    const textarea = screen.getByLabelText(/Description/i) as HTMLTextAreaElement;
+
+    const avifFile = new File(['avif-bytes'], 'photo.avif', { type: 'image/avif' });
+    fireEvent.change(input, { target: { files: [avifFile] } });
+    await waitFor(() => {
+      expect(textarea.value).toMatch(/!\[photo\.avif\]\(data:image\/avif;base64,/);
+    });
+
+    const svgFile = new File(['<svg/>'], 'icon.svg', { type: 'image/svg+xml' });
+    fireEvent.change(input, { target: { files: [svgFile] } });
+    expect(await screen.findByText(/Unsupported image type/i)).toBeInTheDocument();
+    expect(textarea.value).not.toContain('icon.svg');
+
+    const bmpFile = new File(['bmp-bytes'], 'old.bmp', { type: 'image/bmp' });
+    fireEvent.drop(textarea, {
+      dataTransfer: { files: [bmpFile], types: ['Files'] },
+    });
+    expect(await screen.findByText(/Unsupported image type/i)).toBeInTheDocument();
+    expect(textarea.value).not.toContain('old.bmp');
+  });
 });

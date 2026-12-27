@@ -2,6 +2,7 @@ package ch.korotkevics.featurerequests.domain;
 
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
+import java.util.Locale;
 import java.util.UUID;
 
 @Entity
@@ -104,9 +105,7 @@ public class FeatureRequest {
         if (uuid == null) {
             uuid = UUID.randomUUID();
         }
-        if (project == null || project.isBlank()) {
-            project = "default";
-        }
+        project = normalizeProject(project);
         LocalDateTime now = LocalDateTime.now();
         createdAt = now;
         updatedAt = now;
@@ -138,12 +137,19 @@ public class FeatureRequest {
         return uuid;
     }
 
+    public static String normalizeProject(String project) {
+        if (project == null || project.isBlank()) {
+            return "default";
+        }
+        return project.trim().toLowerCase(Locale.ROOT);
+    }
+
     public String getProject() {
         return project;
     }
 
     public void setProject(String project) {
-        this.project = (project == null || project.isBlank()) ? "default" : project.trim();
+        this.project = normalizeProject(project);
     }
 
     public String getFeature() {

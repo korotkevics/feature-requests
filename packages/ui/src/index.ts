@@ -1,4 +1,4 @@
-export { default as FeatureRequestsTab, FeatureRequestsTab as FeatureRequestsTabComponent } from './components/FeatureRequestsTab';
+export { default as FeatureRequestsTab } from './components/FeatureRequestsTab';
 export type { FeatureRequestsTabProps } from './components/FeatureRequestsTab';
 
 export {

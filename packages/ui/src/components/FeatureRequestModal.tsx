@@ -2,6 +2,15 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Form, Modal } from 'react-bootstrap';
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/gif',
+  'image/webp',
+  'image/avif',
+]);
+const ALLOWED_IMAGE_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp,image/avif';
 
 const readImageAsDataUrl = (file: File): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -136,16 +145,19 @@ const FeatureRequestModal: React.FC<FeatureRequestModalProps> = ({
   }, [dialogNode]);
 
   const insertImages = async (files: File[]) => {
-    const imageFiles = files.filter((f) => f.type.startsWith('image/'));
-    if (imageFiles.length === 0) return;
-    if (imageFiles.some((f) => f.size > MAX_IMAGE_BYTES)) {
+    if (files.length === 0) return;
+    if (files.some((f) => !ALLOWED_IMAGE_TYPES.has(f.type.toLowerCase()))) {
+      setSubmitError('Unsupported image type. Allowed types: PNG, JPEG, GIF, WebP, and AVIF.');
+      return;
+    }
+    if (files.some((f) => f.size > MAX_IMAGE_BYTES)) {
       setSubmitError('Image must be 5 MB or smaller.');
       return;
     }
     setSubmitError(null);
     try {
       const snippets = await Promise.all(
-        imageFiles.map(async (file) => {
+        files.map(async (file) => {
           const dataUrl = await readImageAsDataUrl(file);
           const alt = (file.name || 'screenshot').replace(/[\[\]]/g, '');
           return `![${alt}](${dataUrl})`;
@@ -264,7 +276,7 @@ const FeatureRequestModal: React.FC<FeatureRequestModalProps> = ({
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/*"
+            accept={ALLOWED_IMAGE_ACCEPT}
             multiple
             hidden
             aria-label="Attach image"

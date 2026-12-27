@@ -2,6 +2,7 @@ package ch.korotkevics.featurerequests.service;
 
 import ch.korotkevics.featurerequests.domain.FeatureRequest;
 import ch.korotkevics.featurerequests.domain.FeatureRequest.Status;
+import ch.korotkevics.featurerequests.repository.AccuracyRow;
 import ch.korotkevics.featurerequests.repository.FeatureRequestRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -46,14 +47,25 @@ class FeatureRequestServiceTest {
     }
 
     @Test
-    @DisplayName("create rejects blank feature")
+    @DisplayName("create rejects blank feature, feature > 500 chars, and project > 100 chars")
     void testCreateValidation() {
         assertThrows(IllegalArgumentException.class, () -> service.create("  ", "d"));
+        assertThrows(IllegalArgumentException.class, () -> service.create("a".repeat(501), "d"));
+        assertThrows(IllegalArgumentException.class, () -> service.create("Valid", "d", true, false, "p".repeat(101)));
         verify(repository, never()).save(any());
     }
 
     @Test
-    @DisplayName("advance walks the full linear flow")
+    @DisplayName("updateTexts rejects feature > 500 chars")
+    void testUpdateTextsValidation() {
+        FeatureRequest r = existing(Status.OPEN, false);
+        when(repository.findById(1L)).thenReturn(Optional.of(r));
+        assertThrows(IllegalArgumentException.class, () -> service.updateTexts(1L, "a".repeat(501), "d"));
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("advance walks the full linear flow and guards COMPLETED -> HUMAN_VERIFIED")
     void testAdvanceFlow() {
         FeatureRequest r = existing(Status.OPEN, false);
         when(repository.findById(1L)).thenReturn(Optional.of(r));
@@ -61,8 +73,9 @@ class FeatureRequestServiceTest {
 
         assertEquals(Status.IN_PROGRESS, service.advance(1L).getStatus());
         assertEquals(Status.COMPLETED, service.advance(1L, "Done").getStatus());
-        assertEquals(Status.HUMAN_VERIFIED, service.advance(1L).getStatus());
         assertThrows(IllegalStateException.class, () -> service.advance(1L));
+        assertEquals(Status.HUMAN_VERIFIED, service.advance(1L, null, "COMPLETED", false).getStatus());
+        assertThrows(IllegalStateException.class, () -> service.advance(1L, null, null, true));
     }
 
     @Test
@@ -157,13 +170,16 @@ class FeatureRequestServiceTest {
         FeatureRequest r3 = existing(Status.OPEN, false);
         r3.setId(3L);
         r3.setPriority(3);
+        when(repository.findAllById(List.of(3L, 1L, 2L))).thenReturn(List.of(r3, r1, r2));
         when(repository.findOrderedByProject(any(), any())).thenReturn(new ArrayList<>(List.of(r1, r2, r3)));
         when(repository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
         service.reorder(List.of(3L, 1L, 2L));
         assertEquals(1, r3.getPriority());
         assertEquals(2, r1.getPriority());
         assertEquals(3, r2.getPriority());
+        when(repository.findAllById(List.of(1L, 2L))).thenReturn(List.of(r1, r2));
         assertThrows(IllegalArgumentException.class, () -> service.reorder(List.of(1L, 2L)));
+        when(repository.findAllById(List.of(1L, 2L, 99L))).thenReturn(List.of(r1, r2));
         assertThrows(IllegalArgumentException.class, () -> service.reorder(List.of(1L, 2L, 99L)));
 
         // Simulate the post-delete world: the deleted row is gone, gap must close.
@@ -240,17 +256,23 @@ class FeatureRequestServiceTest {
     }
 
     @Test
-    @DisplayName("every mutation is live-cast on the requests topic")
+    @DisplayName("every mutation is live-cast as a lightweight payload on the requests topic")
     void testBroadcast() {
         FeatureRequest r = existing(Status.OPEN, false);
+        r.setDescription("![img](data:image/png;base64," + "A".repeat(600_000) + ")");
         when(repository.findById(1L)).thenReturn(Optional.of(r));
         when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(repository.maxPriorityByProject(any(), any())).thenReturn(0);
 
         service.create("Ideas / Table", "d");
+        verify(messagingTemplate)
+                .convertAndSend(FeatureRequestService.REQUESTS_TOPIC, java.util.Map.of("updated", true));
+
         service.advance(1L);
         service.setOnHold(1L, true);
-        verify(messagingTemplate, times(3))
+        verify(messagingTemplate, times(2))
+                .convertAndSend(FeatureRequestService.REQUESTS_TOPIC, java.util.Map.of("id", 1L));
+        verify(messagingTemplate, never())
                 .convertAndSend(eq(FeatureRequestService.REQUESTS_TOPIC), any(FeatureRequest.class));
 
         when(repository.findOrderedByProject(any(), any())).thenReturn(new ArrayList<>());
@@ -371,25 +393,35 @@ class FeatureRequestServiceTest {
         when(repository.findOrdered(any())).thenReturn(new ArrayList<>(List.of(r1, r2)));
 
         // Substring, case-insensitive, on the feature column only.
-        assertEquals(1, service.activePage(0, 10, "chart", null, null).getTotalElements());
-        assertEquals(1L, service.activePage(0, 10, "CHART", null, null).getContent().get(0).getId());
+        assertEquals(1, service.activePage(0, 10, "chart", null, null, null).getTotalElements());
+        assertEquals(1L, service.activePage(0, 10, "CHART", null, null, null).getContent().get(0).getId());
         // A feature hit does NOT leak into the description column and vice versa.
-        assertEquals(0, service.activePage(0, 10, null, "chart", null).getTotalElements());
-        assertEquals(1, service.activePage(0, 10, null, "toggle", null).getTotalElements());
-        assertEquals(0, service.activePage(0, 10, "toggle", null, null).getTotalElements());
+        assertEquals(0, service.activePage(0, 10, null, "chart", null, null).getTotalElements());
+        assertEquals(1, service.activePage(0, 10, null, "toggle", null, null).getTotalElements());
+        assertEquals(0, service.activePage(0, 10, "toggle", null, null, null).getTotalElements());
         // Tokens in any order within one column.
-        assertEquals(1, service.activePage(0, 10, "chart overview", null, null).getTotalElements());
+        assertEquals(1, service.activePage(0, 10, "chart overview", null, null, null).getTotalElements());
         // Typo tolerance (toggle ~ toggel, distance 2 for 6+ char tokens).
-        assertEquals(1, service.activePage(0, 10, null, "toggel", null).getTotalElements());
+        assertEquals(1, service.activePage(0, 10, null, "toggel", null, null).getTotalElements());
         // Short tokens still require exact substring (no fuzzy guess).
-        assertEquals(0, service.activePage(0, 10, "zx", null, null).getTotalElements());
+        assertEquals(0, service.activePage(0, 10, "zx", null, null, null).getTotalElements());
         // Blank queries return everything; columns AND-combine.
-        assertEquals(2, service.activePage(0, 10, "  ", null, null).getTotalElements());
-        assertEquals(1, service.activePage(0, 10, "chart", "toggle", null).getTotalElements());
-        assertEquals(0, service.activePage(0, 10, "chart", "flicker", null).getTotalElements());
+        assertEquals(2, service.activePage(0, 10, "  ", null, null, null).getTotalElements());
+        assertEquals(1, service.activePage(0, 10, "chart", "toggle", null, null).getTotalElements());
+        assertEquals(0, service.activePage(0, 10, "chart", "flicker", null, null).getTotalElements());
         // Status filter narrows; unknown status is ignored.
-        assertEquals(0, service.activePage(0, 10, null, null, "IN_PROGRESS").getTotalElements());
-        assertEquals(2, service.activePage(0, 10, null, null, "bogus").getTotalElements());
+        assertEquals(0, service.activePage(0, 10, null, null, "IN_PROGRESS", null).getTotalElements());
+        assertEquals(2, service.activePage(0, 10, null, null, "bogus", null).getTotalElements());
+    }
+
+    @Test
+    @DisplayName("matchesFuzzyField strips inline data:image URLs before tokenizing")
+    void testFuzzySearchStripsDataImageUrls() {
+        String withImage = "Fix chart alignment ![screenshot](data:image/png;base64,ivborw0kggoaaaansuheugxyzabc) please";
+        assertTrue(FeatureRequestService.matchesFuzzyField(withImage, List.of("chart", "alignmnt")));
+        assertFalse(FeatureRequestService.matchesFuzzyField(withImage, List.of("ivborw0kggo")));
+        assertFalse(FeatureRequestService.matchesFuzzyField(withImage, List.of("base64")));
+        assertFalse(FeatureRequestService.matchesFuzzyField(withImage, List.of("xyzabc")));
     }
 
     @Test
@@ -410,16 +442,16 @@ class FeatureRequestServiceTest {
                 .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(r1)));
 
         // Feedback-only hit; feedback text does NOT match the description column.
-        var found = service.completedPage(0, 10, null, null, "wired", null);
+        var found = service.completedPage(0, 10, null, null, "wired", null, null);
         assertEquals(1, found.getTotalElements());
         assertEquals(1L, found.getContent().get(0).getId());
-        assertEquals(0, service.completedPage(0, 10, null, "wired", null, null).getTotalElements());
+        assertEquals(0, service.completedPage(0, 10, null, "wired", null, null, null).getTotalElements());
         // Status filter.
-        assertEquals(1, service.completedPage(0, 10, null, null, null, "HUMAN_VERIFIED").getTotalElements());
+        assertEquals(1, service.completedPage(0, 10, null, null, null, "HUMAN_VERIFIED", null).getTotalElements());
         // Search + status combine.
-        assertEquals(0, service.completedPage(0, 10, null, null, "wired", "HUMAN_VERIFIED").getTotalElements());
+        assertEquals(0, service.completedPage(0, 10, null, null, "wired", "HUMAN_VERIFIED", null).getTotalElements());
         // Search spans all rows before paging (total still counts every page).
-        assertEquals(1, service.completedPage(0, 1, null, null, "wired", null).getTotalElements());
+        assertEquals(1, service.completedPage(0, 1, null, null, "wired", null, null).getTotalElements());
     }
 
     @Test
@@ -460,6 +492,7 @@ class FeatureRequestServiceTest {
         java.util.UUID originalUuid = first.getUuid();
         first.setId(1L);
         when(repository.findById(1L)).thenReturn(Optional.of(first));
+        when(repository.findAllById(List.of(1L))).thenReturn(List.of(first));
         when(repository.findOrderedByProject(any(), any())).thenReturn(new ArrayList<>(List.of(first)));
         when(repository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
 
@@ -485,28 +518,31 @@ class FeatureRequestServiceTest {
     @Test
     @DisplayName("getAccuracy returns day-by-day completed counts including reopened items with everCompleted")
     void testDailyCompletedCounts() {
-        FeatureRequest day1Done = existing(Status.COMPLETED, false);
-        day1Done.setId(1L);
-        day1Done.setEverCompleted(true);
-        day1Done.setCompletedAt(java.time.LocalDateTime.of(2026, 11, 13, 14, 0));
+        var day1Done = new AccuracyRow(1L, Status.COMPLETED, true, 0,
+                java.time.LocalDateTime.of(2026, 11, 13, 10, 0),
+                java.time.LocalDateTime.of(2026, 11, 13, 14, 0),
+                java.time.LocalDateTime.of(2026, 11, 13, 14, 0));
 
-        FeatureRequest day1Reopened = existing(Status.REOPENED, false);
-        day1Reopened.setId(2L);
-        day1Reopened.setEverCompleted(true);
-        day1Reopened.setReopenCount(1);
-        day1Reopened.setCompletedAt(java.time.LocalDateTime.of(2026, 11, 13, 18, 30));
+        var day1Reopened = new AccuracyRow(2L, Status.REOPENED, true, 1,
+                java.time.LocalDateTime.of(2026, 11, 13, 11, 0),
+                java.time.LocalDateTime.of(2026, 11, 13, 18, 30),
+                java.time.LocalDateTime.of(2026, 11, 13, 18, 30));
 
-        FeatureRequest day2Verified = existing(Status.HUMAN_VERIFIED, false);
-        day2Verified.setId(3L);
-        day2Verified.setEverCompleted(true);
-        day2Verified.setCompletedAt(java.time.LocalDateTime.of(2026, 11, 14, 10, 15));
+        var day2Verified = new AccuracyRow(3L, Status.HUMAN_VERIFIED, true, 0,
+                java.time.LocalDateTime.of(2026, 11, 14, 9, 0),
+                java.time.LocalDateTime.of(2026, 11, 14, 10, 15),
+                java.time.LocalDateTime.of(2026, 11, 14, 10, 15));
 
-        FeatureRequest openNeverCompleted = existing(Status.OPEN, false);
-        openNeverCompleted.setId(4L);
+        var openNeverCompleted = new AccuracyRow(4L, Status.OPEN, false, 0,
+                java.time.LocalDateTime.of(2026, 11, 14, 11, 0),
+                java.time.LocalDateTime.of(2026, 11, 14, 11, 0),
+                null);
 
-        when(repository.findAll()).thenReturn(List.of(day1Done, day1Reopened, day2Verified, openNeverCompleted));
+        when(repository.findAccuracyRows(FeatureRequestService.ACCURACY_TRACKED_STATUSES))
+                .thenReturn(List.of(day1Done, day1Reopened, day2Verified, openNeverCompleted));
 
         var acc = service.getAccuracy();
+        verify(repository, never()).findAll();
         assertEquals(3L, acc.get("totalCompleted"));
         assertEquals(1L, acc.get("totalReopens"));
 
@@ -518,6 +554,23 @@ class FeatureRequestServiceTest {
         assertEquals(1L, daily.get(0).get("count"));
         assertEquals("2026-11-13", daily.get(1).get("date"));
         assertEquals(2L, daily.get(1).get("count"));
+    }
+
+    @Test
+    @DisplayName("getAccuracy(project) delegates to normalized project projection query")
+    void testGetAccuracyByProjectUsesProjectionQuery() {
+        var row = new AccuracyRow(10L, Status.HUMAN_VERIFIED, true, 0,
+                java.time.LocalDateTime.of(2026, 11, 15, 9, 0),
+                java.time.LocalDateTime.of(2026, 11, 15, 10, 0),
+                java.time.LocalDateTime.of(2026, 11, 15, 10, 0));
+        when(repository.findAccuracyRowsByProject("alpha", FeatureRequestService.ACCURACY_TRACKED_STATUSES))
+                .thenReturn(List.of(row));
+
+        var acc = service.getAccuracy(" Alpha ");
+        verify(repository).findAccuracyRowsByProject("alpha", FeatureRequestService.ACCURACY_TRACKED_STATUSES);
+        verify(repository, never()).findAll();
+        assertEquals(1L, acc.get("totalCompleted"));
+        assertEquals(100.0, acc.get("accuracyPct"));
     }
 
     @Test
@@ -599,7 +652,7 @@ class FeatureRequestServiceTest {
         when(repository.findOrdered(List.of(Status.IN_PROGRESS))).thenReturn(List.of(stale));
         when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        var updated = svc.updateSettings(null, 30);
+        var updated = svc.updateSettings(null, 30, null, null);
         assertEquals(30, updated.get("timeoutMinutes"));
         assertEquals(Status.TIMED_OUT, stale.getStatus());
     }
@@ -690,15 +743,15 @@ class FeatureRequestServiceTest {
         when(repository.maxPriorityByProject(any(), any())).thenReturn(0);
         when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        FeatureRequest def = service.create("Default / Feature", "desc", true);
+        FeatureRequest def = service.create("Default / Feature", "desc", true, null, null);
         assertFalse(def.isStraightToCompleted());
 
-        FeatureRequest direct = service.create("Direct / Feature", "desc", true, true);
+        FeatureRequest direct = service.create("Direct / Feature", "desc", true, true, null);
         assertTrue(direct.isStraightToCompleted());
 
         direct.setId(61L);
         when(repository.findById(61L)).thenReturn(Optional.of(direct));
-        FeatureRequest updated = service.updateTexts(61L, null, null, null, false);
+        FeatureRequest updated = service.updateTexts(61L, null, null, null, false, null);
         assertFalse(updated.isStraightToCompleted());
     }
 
@@ -768,8 +821,8 @@ class FeatureRequestServiceTest {
         assertEquals("alpha", activeAlpha.getContent().get(0).getProject());
 
         when(repository.findOrdered(List.of(Status.IN_PROGRESS))).thenReturn(List.of());
-        when(repository.findOrdered(FeatureRequestService.ACTIVE_STATUSES)).thenReturn(List.of(appAReq, appBReq));
-        var batchBeta = service.getNextDispatchBatch("beta");
+        when(repository.findOrderedByProject("beta", FeatureRequestService.ACTIVE_STATUSES)).thenReturn(List.of(appBReq));
+        var batchBeta = service.getNextDispatchBatch("BETA");
         @SuppressWarnings("unchecked")
         List<FeatureRequest> selected = (List<FeatureRequest>) batchBeta.get("selected");
         assertEquals(1, selected.size());
@@ -777,5 +830,117 @@ class FeatureRequestServiceTest {
 
         when(repository.findDistinctProjects()).thenReturn(List.of("alpha", "beta"));
         assertEquals(List.of("alpha", "beta"), service.distinctProjects());
+    }
+
+    @Test
+    @DisplayName("advance guards expectedStatus mismatch, requires explicit verify for COMPLETED -> HUMAN_VERIFIED, and renumbers active requests")
+    void advanceGuardsAndRenumbersActive() {
+        FeatureRequest r1 = existing(Status.IN_PROGRESS, false);
+        r1.setId(1L);
+        r1.setProject("Alpha");
+        r1.setPriority(1);
+
+        FeatureRequest r2 = existing(Status.OPEN, false);
+        r2.setId(2L);
+        r2.setProject("alpha");
+        r2.setPriority(2);
+
+        when(repository.findById(1L)).thenReturn(Optional.of(r1));
+        when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(repository.findOrderedByProject("alpha", FeatureRequestService.ACTIVE_STATUSES)).thenReturn(List.of(r2));
+        when(repository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        // Mismatched or invalid expectedStatus
+        assertThrows(IllegalStateException.class, () -> service.advance(1L, "Done", "OPEN", false));
+        assertThrows(IllegalArgumentException.class, () -> service.advance(1L, "Done", "BOGUS", false));
+
+        // Matching expectedStatus succeeds and renumbers remaining active item r2 -> priority 1
+        FeatureRequest completed = service.advance(1L, "Done", "in_progress", false);
+        assertEquals(Status.COMPLETED, completed.getStatus());
+        assertEquals(1, r2.getPriority());
+
+        // COMPLETED -> HUMAN_VERIFIED requires verify=true or expectedStatus=COMPLETED
+        assertThrows(IllegalStateException.class, () -> service.advance(1L, null, null, false));
+        FeatureRequest verified = service.advance(1L, null, null, true);
+        assertEquals(Status.HUMAN_VERIFIED, verified.getStatus());
+    }
+
+    @Test
+    @DisplayName("reorder supports multi-project ids, grouping and renumbering 1..n per project")
+    void reorderMultiProject() {
+        FeatureRequest a1 = existing(Status.OPEN, false);
+        a1.setId(1L);
+        a1.setProject("Alpha");
+        a1.setPriority(1);
+
+        FeatureRequest a2 = existing(Status.OPEN, false);
+        a2.setId(2L);
+        a2.setProject("alpha");
+        a2.setPriority(2);
+
+        FeatureRequest b1 = existing(Status.OPEN, false);
+        b1.setId(3L);
+        b1.setProject("BETA");
+        b1.setPriority(1);
+
+        FeatureRequest b2 = existing(Status.OPEN, false);
+        b2.setId(4L);
+        b2.setProject("beta");
+        b2.setPriority(2);
+
+        List<Long> order = List.of(2L, 4L, 1L, 3L);
+        when(repository.findAllById(order)).thenReturn(List.of(a2, b2, a1, b1));
+        when(repository.findOrderedByProject("alpha", FeatureRequestService.ACTIVE_STATUSES)).thenReturn(List.of(a1, a2));
+        when(repository.findOrderedByProject("beta", FeatureRequestService.ACTIVE_STATUSES)).thenReturn(List.of(b1, b2));
+        when(repository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        service.reorder(order);
+        assertEquals(1, a2.getPriority());
+        assertEquals(2, a1.getPriority());
+        assertEquals(1, b2.getPriority());
+        assertEquals(2, b1.getPriority());
+
+        // Incomplete project (missing b1) fails validation
+        List<Long> incomplete = List.of(2L, 4L, 1L);
+        when(repository.findAllById(incomplete)).thenReturn(List.of(a2, b2, a1));
+        assertThrows(IllegalArgumentException.class, () -> service.reorder(incomplete));
+    }
+
+    @Test
+    @DisplayName("create serializes per-project priority assignment across concurrent threads")
+    void createSerializesPerProjectPriority() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger maxPriority = new java.util.concurrent.atomic.AtomicInteger(0);
+        when(repository.maxPriorityByProject(eq("alpha"), eq(FeatureRequestService.ACTIVE_STATUSES)))
+                .thenAnswer(inv -> maxPriority.get());
+        when(repository.save(any())).thenAnswer(inv -> {
+            FeatureRequest req = inv.getArgument(0);
+            // Simulate small DB latency; without per-project lock, concurrent threads would read the same maxPriority.
+            Thread.sleep(10);
+            maxPriority.set(req.getPriority());
+            return req;
+        });
+
+        int threads = 8;
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        List<java.util.concurrent.Future<Integer>> futures = new ArrayList<>();
+        for (int i = 0; i < threads; i++) {
+            int idx = i;
+            futures.add(pool.submit(() -> {
+                start.await();
+                return service.create("Feature / " + idx, "desc", true, false, "Alpha").getPriority();
+            }));
+        }
+        start.countDown();
+        java.util.Set<Integer> priorities = new java.util.HashSet<>();
+        for (var f : futures) {
+            priorities.add(f.get());
+        }
+        pool.shutdown();
+
+        assertEquals(threads, priorities.size());
+        for (int p = 1; p <= threads; p++) {
+            assertTrue(priorities.contains(p), "Missing priority " + p);
+        }
     }
 }

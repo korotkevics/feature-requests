@@ -36,6 +36,12 @@ jobs:
           npx tsc --noEmit
           npm test
           npm run build
+      - name: Install, Typecheck & Build Frontend
+        working-directory: frontend
+        run: |
+          npm install
+          npx tsc --noEmit
+          npm run build
 
   agy-plugin:
     runs-on: ubuntu-latest

@@ -30,6 +30,12 @@ class TestMcpServer(unittest.TestCase):
             mock_http.assert_called_once_with("next-batch", params={"project": "demo-app"})
             self.assertIn("selected", res)
 
+    def test_tool_requests_get_accuracy_passes_project(self):
+        with patch.object(mcp_server, "_requests_http_request", return_value={"total": 3}) as mock_http:
+            res = mcp_server.tool_requests_get({"view": "accuracy", "project": "demo-app"})
+            mock_http.assert_called_once_with("accuracy", params={"project": "demo-app"})
+            self.assertIn("total", res)
+
     def test_tool_requests_create_requires_feature_and_includes_project(self):
         self.assertIn("Error", mcp_server.tool_requests_create({"feature": "   "}))
         with patch.object(mcp_server, "_requests_http_request", return_value={"id": 1}) as mock_http:

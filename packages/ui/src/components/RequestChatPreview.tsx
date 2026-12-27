@@ -3,7 +3,7 @@ import { Badge } from 'react-bootstrap';
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
-const SAFE_IMAGE_DATA_URL_RE = /^data:image\/(?:png|jpeg|jpg|gif|webp);base64,[a-z0-9+/=]+$/i;
+const SAFE_IMAGE_DATA_URL_RE = /^data:image\/(?:png|jpeg|jpg|gif|webp|avif);base64,[a-z0-9+/=]+$/i;
 
 const transformMarkdownUrl = (url: string): string =>
   SAFE_IMAGE_DATA_URL_RE.test(url.trim()) ? url.trim() : defaultUrlTransform(url);

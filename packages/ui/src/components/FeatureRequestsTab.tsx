@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Table, Button, Badge, Modal, Form, Spinner, Alert, Tabs, Tab } from 'react-bootstrap';
-import { LineChart, Line, YAxis, ResponsiveContainer, BarChart, Bar, XAxis, CartesianGrid, Tooltip } from 'recharts';
+import { Button, Badge, Modal, Form, Spinner, Tabs, Tab } from 'react-bootstrap';
 import { Client } from '@stomp/stompjs';
 import { RequestChatPreview } from './RequestChatPreview';
 import FeatureRequestModal, {
@@ -10,13 +9,19 @@ import FeatureRequestModal, {
   withCommitPushPostfix,
   type FeatureRequestFormValues,
 } from './FeatureRequestModal';
-import CustomPagination from './CustomPagination';
+import RequestsTable, {
+  EMPTY_TABLE_FILTERS,
+  type RequestsTableColumn,
+  type RequestsTableFilters,
+} from './RequestsTable';
+import ReopenModal from './ReopenModal';
 import {
   configureFeatureRequests,
   getFeatureRequestsBaseUrl,
   FeatureRequest,
   Page,
   RequestAccuracy,
+  RequestSubTab,
   fetchActiveRequests,
   fetchStagedRequests,
   fetchCompletedRequests,
@@ -48,108 +53,49 @@ const useDebouncedValue = (value: string, delay = 300) => {
   return debounced;
 };
 
-type FilterColumn = 'feature' | 'description' | 'feedback' | 'status';
+const useTableFilterState = () => {
+  const [page, setPage] = useState(0);
+  const [filters, setFilters] = useState<RequestsTableFilters>(EMPTY_TABLE_FILTERS);
+  const debouncedFeature = useDebouncedValue(filters.feature);
+  const debouncedDesc = useDebouncedValue(filters.description);
+  const debouncedFeedback = useDebouncedValue(filters.feedback);
+
+  useEffect(() => {
+    setPage(0);
+  }, [debouncedFeature, debouncedDesc, debouncedFeedback, filters.status]);
+
+  const setFilter = useCallback((field: keyof RequestsTableFilters, value: string) => {
+    setFilters((prev) => ({ ...prev, [field]: value }));
+    if (field === 'status') setPage(0);
+  }, []);
+
+  const clear = useCallback(() => {
+    setFilters(EMPTY_TABLE_FILTERS);
+    setPage(0);
+  }, []);
+
+  const isFiltering =
+    debouncedFeature !== '' ||
+    debouncedDesc !== '' ||
+    debouncedFeedback !== '' ||
+    filters.status !== '';
+
+  return {
+    page,
+    setPage,
+    filters,
+    debouncedFeature,
+    debouncedDesc,
+    debouncedFeedback,
+    setFilter,
+    clear,
+    isFiltering,
+  };
+};
 
 const DESCRIPTION_PREVIEW_CHARS = 140;
 const FEEDBACK_PREVIEW_CHARS = 100;
 const PAGE_SIZE = 10;
-
-const FEATURE_ROUTE_MAP: Record<string, string> = {
-  overview: '/',
-  detalisation: '/portfolio-detalization',
-  detalization: '/portfolio-detalization',
-  buckets: '/buckets',
-  metrics: '/metrics',
-  'return & risk': '/return-risk',
-  benchmark: '/benchmark',
-  'advanced charting': '/charting',
-  'market condition': '/market-condition',
-  'economic weather': '/economic-weather',
-  sentiment: '/sentiment',
-  'us observer': '/us-observer',
-  'exchange rates': '/exchange-rates',
-  'interest rates': '/interest-rates',
-  news: '/news',
-  gossips: '/gossips',
-  alerts: '/alerts',
-  notifications: '/notifications',
-  arbitrage: '/arbitrage',
-  magazine: '/magazine',
-  'dividend calendar': '/dividend-calendar',
-  'portfolio creator': '/portfolio-creator',
-  milestones: '/milestones',
-  strategies: '/strategies',
-  instruments: '/instruments',
-  'data sources': '/data-sources',
-  maintenance: '/maintenance',
-  roles: '/roles',
-  brokers: '/brokers',
-  sectors: '/sectors',
-  reasons: '/reasons',
-  positions: '/positions',
-  cash: '/cash',
-  playbooks: '/playbooks',
-  research: '/research',
-  backtesting: '/backtesting',
-  braindump: '/braindump',
-  ideas: '/ideas',
-};
-
-const FEATURE_TAB_MAP: Record<string, Record<string, string>> = {
-  maintenance: {
-    'data source usage': 'usage',
-    'error log history': 'logs',
-    backups: 'backups',
-    'feature requests': 'requests',
-    'backend network': 'network',
-  },
-  alerts: {
-    'price targets': 'targets',
-    configuration: 'config',
-    journal: 'journal',
-  },
-  positions: {
-    'current positions': 'current',
-    'record transaction + journal': 'journal',
-    'realized pnl': 'realized',
-  },
-  'advanced charting': {
-    'candlestick chart': 'candles',
-    'intrinsic p&l': 'intrinsic',
-    'position correlation': 'correlation',
-    'benchmark correlation': 'benchmark-correlation',
-    seasonality: 'seasonality',
-    'social interest': 'social-interest',
-  },
-};
-
-const MAINTENANCE_SUBTAB_MAP: Record<string, Set<string>> = {
-  requests: new Set(['active', 'staged', 'completed']),
-  usage: new Set(['daily', 'cumulative']),
-};
-
-export const resolveFeatureRoute = (feature?: string | null): string | null => {
-  if (!feature) return null;
-  const parts = feature
-    .split('/')
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
-  const appName = parts[0];
-  if (!appName) return null;
-  const baseRoute = FEATURE_ROUTE_MAP[appName];
-  if (!baseRoute) return null;
-
-  const tab = parts[1] ? FEATURE_TAB_MAP[appName]?.[parts[1]] : undefined;
-  if (!tab) return baseRoute;
-
-  const params = new URLSearchParams();
-  params.set('tab', tab);
-  const subTab = parts[2];
-  if (appName === 'maintenance' && subTab && MAINTENANCE_SUBTAB_MAP[tab]?.has(subTab)) {
-    params.set('subTab', subTab);
-  }
-  return `${baseRoute}?${params.toString()}`;
-};
 
 const MARKDOWN_IMAGE_RE = /!\[([^\]]*)\]\(([^)]+)\)/g;
 
@@ -170,6 +116,23 @@ const formatDate = (iso?: string | null): string => {
     hour: '2-digit',
     minute: '2-digit',
   });
+};
+
+const SUB_TAB_STORAGE_KEY = 'feature-requests:lastSubTab';
+const isSubTab = (v: unknown): v is RequestSubTab =>
+  v === 'active' || v === 'staged' || v === 'completed';
+
+const getInitialSubTab = (): RequestSubTab => {
+  if (typeof window === 'undefined') return 'active';
+  const urlSubTab = new URLSearchParams(window.location.search).get('subTab');
+  if (isSubTab(urlSubTab)) return urlSubTab;
+  try {
+    const stored = window.localStorage?.getItem(SUB_TAB_STORAGE_KEY);
+    if (isSubTab(stored)) return stored;
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'active';
 };
 
 const emptyPage = <T,>(): Page<T> => ({ content: [], totalPages: 0, totalElements: 0, number: 0, size: PAGE_SIZE });
@@ -222,42 +185,12 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
   const [active, setActive] = useState<Page<FeatureRequest>>(emptyPage());
   const [staged, setStaged] = useState<Page<FeatureRequest>>(emptyPage());
   const [completed, setCompleted] = useState<Page<FeatureRequest>>(emptyPage());
-  const [activePage, setActivePage] = useState(0);
-  const [stagedPage, setStagedPage] = useState(0);
-  const [completedPage, setCompletedPage] = useState(0);
-  // Per-column fuzzy filters: click a column's 🔍 to open its input — it matches
-  // ONLY that column, server-side across ALL rows, so results span every page.
-  // Click a status badge (or the 🏷 in the Status header) to filter by that status.
-  const [activeFeature, setActiveFeature] = useState('');
-  const [activeDesc, setActiveDesc] = useState('');
-  const [activeStatus, setActiveStatus] = useState('');
-  const [openActive, setOpenActive] = useState<FilterColumn | null>(null);
-  const [stagedFeature, setStagedFeature] = useState('');
-  const [stagedDesc, setStagedDesc] = useState('');
-  const [stagedFeedback, setStagedFeedback] = useState('');
-  const [openStaged, setOpenStaged] = useState<FilterColumn | null>(null);
-  const [completedFeature, setCompletedFeature] = useState('');
-  const [completedDesc, setCompletedDesc] = useState('');
-  const [completedFeedback, setCompletedFeedback] = useState('');
-  const [completedStatus, setCompletedStatus] = useState('');
-  const [openCompleted, setOpenCompleted] = useState<FilterColumn | null>(null);
+  const activeTab = useTableFilterState();
+  const stagedTab = useTableFilterState();
+  const completedTab = useTableFilterState();
   const [globalStatuses, setGlobalStatuses] = useState<string[]>([]);
-  const activeFeatureQ = useDebouncedValue(activeFeature);
-  const activeDescQ = useDebouncedValue(activeDesc);
-  const stagedFeatureQ = useDebouncedValue(stagedFeature);
-  const stagedDescQ = useDebouncedValue(stagedDesc);
-  const stagedFeedbackQ = useDebouncedValue(stagedFeedback);
-  const completedFeatureQ = useDebouncedValue(completedFeature);
-  const completedDescQ = useDebouncedValue(completedDesc);
-  const completedFeedbackQ = useDebouncedValue(completedFeedback);
   const [loading, setLoading] = useState(true);
-  const urlSubTab =
-    typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('subTab') : null;
-  const initialSubTab =
-    urlSubTab === 'active' || urlSubTab === 'staged' || urlSubTab === 'completed' ? urlSubTab : null;
-  const [subTab, setSubTab] = useState<'active' | 'staged' | 'completed' | null>(initialSubTab);
-  const subTabRestoredRef = useRef(initialSubTab !== null);
-  const subTabTouchedRef = useRef(false);
+  const [subTab, setSubTab] = useState<RequestSubTab>(getInitialSubTab);
   const [busyId, setBusyId] = useState<number | 'new' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -270,12 +203,7 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
   const [accuracy, setAccuracy] = useState<RequestAccuracy | null>(null);
 
   const [zoomed, setZoomed] = useState<FeatureRequest | null>(null);
-
   const [reopenTarget, setReopenTarget] = useState<FeatureRequest | null>(null);
-  const [reopenComment, setReopenComment] = useState('');
-  const [reopenError, setReopenError] = useState<string | null>(null);
-  const [reopenNoPenalty, setReopenNoPenalty] = useState(false);
-  const [reopenCommitPush, setReopenCommitPush] = useState(true);
 
   const [dragId, setDragId] = useState<number | null>(null);
   /** Insertion point previewed while dragging: the edge of the row the drop would land at. */
@@ -284,6 +212,8 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
   const [copiedUuid, setCopiedUuid] = useState<string | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loadRef = useRef<(() => Promise<void>) | null>(null);
+  const inFlightLoadRef = useRef<Promise<void> | null>(null);
+  const pendingReloadRef = useRef(false);
   const activeSectionRef = useRef<HTMLHeadingElement | null>(null);
   const stagedSectionRef = useRef<HTMLHeadingElement | null>(null);
   const completedSectionRef = useRef<HTMLHeadingElement | null>(null);
@@ -300,7 +230,8 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
           const u = new URL(base);
           return `${u.protocol === 'https:' ? 'wss:' : 'ws:'}//${u.host}/ws-requests`;
         }
-        return `ws://${window.location.host}/ws-requests`;
+        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        return `${proto}//${window.location.host}/ws-requests`;
       })(),
       onConnect: () => {
         client.subscribe('/topic/requests', () => {
@@ -316,19 +247,6 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
     };
   }, []);
 
-  // Whenever an applied filter changes, jump back to the first page of matches.
-  useEffect(() => {
-    setActivePage(0);
-  }, [activeFeatureQ, activeDescQ, activeStatus]);
-
-  useEffect(() => {
-    setStagedPage(0);
-  }, [stagedFeatureQ, stagedDescQ, stagedFeedbackQ]);
-
-  useEffect(() => {
-    setCompletedPage(0);
-  }, [completedFeatureQ, completedDescQ, completedFeedbackQ, completedStatus]);
-
   // Distinct statuses present globally (not page-local) for the dropdowns.
   useEffect(() => {
     fetchDistinctStatuses().then(setGlobalStatuses).catch(() => {});
@@ -340,11 +258,6 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
   const completedStatusOptions = globalStatuses.length
     ? globalStatuses.filter((s) => DONE_STATUSES.includes(s))
     : [...DONE_STATUSES];
-  const activeFiltering = activeFeatureQ !== '' || activeDescQ !== '' || activeStatus !== '';
-  const stagedFiltering =
-    stagedFeatureQ !== '' || stagedDescQ !== '' || stagedFeedbackQ !== '';
-  const completedFiltering =
-    completedFeatureQ !== '' || completedDescQ !== '' || completedFeedbackQ !== '' || completedStatus !== '';
   const dailyCompleted = React.useMemo(() => {
     if (accuracy?.dailyCompleted && accuracy.dailyCompleted.length > 0) {
       return [...accuracy.dailyCompleted].sort((a, b) => a.date.localeCompare(b.date));
@@ -362,54 +275,27 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
       .sort((a, b) => a[0].localeCompare(b[0]))
       .map(([date, count]) => ({ date, count }));
   }, [accuracy, completed.content]);
-  const clearActive = () => {
-    setActiveFeature('');
-    setActiveDesc('');
-    setActiveStatus('');
-    setOpenActive(null);
-    setActivePage(0);
-  };
-  const clearStaged = () => {
-    setStagedFeature('');
-    setStagedDesc('');
-    setStagedFeedback('');
-    setOpenStaged(null);
-    setStagedPage(0);
-  };
-  const clearCompleted = () => {
-    setCompletedFeature('');
-    setCompletedDesc('');
-    setCompletedFeedback('');
-    setCompletedStatus('');
-    setOpenCompleted(null);
-    setCompletedPage(0);
-  };
-  const toggleOpen = (
-    which: FilterColumn,
-    open: FilterColumn | null,
-    setOpen: (v: FilterColumn | null) => void,
-  ) => setOpen(open === which ? null : which);
 
-  const load = useCallback(async () => {
+  const executeLoad = useCallback(async () => {
     try {
       const [a, s, c, settings] = await Promise.all([
-        fetchActiveRequests(activePage, PAGE_SIZE, {
-          feature: activeFeatureQ || undefined,
-          description: activeDescQ || undefined,
-          status: activeStatus || undefined,
+        fetchActiveRequests(activeTab.page, PAGE_SIZE, {
+          feature: activeTab.debouncedFeature || undefined,
+          description: activeTab.debouncedDesc || undefined,
+          status: activeTab.filters.status || undefined,
           project: project || undefined,
         }),
-        fetchStagedRequests(stagedPage, PAGE_SIZE, {
-          feature: stagedFeatureQ || undefined,
-          description: stagedDescQ || undefined,
-          feedback: stagedFeedbackQ || undefined,
+        fetchStagedRequests(stagedTab.page, PAGE_SIZE, {
+          feature: stagedTab.debouncedFeature || undefined,
+          description: stagedTab.debouncedDesc || undefined,
+          feedback: stagedTab.debouncedFeedback || undefined,
           project: project || undefined,
         }),
-        fetchCompletedRequests(completedPage, PAGE_SIZE, {
-          feature: completedFeatureQ || undefined,
-          description: completedDescQ || undefined,
-          feedback: completedFeedbackQ || undefined,
-          status: completedStatus || undefined,
+        fetchCompletedRequests(completedTab.page, PAGE_SIZE, {
+          feature: completedTab.debouncedFeature || undefined,
+          description: completedTab.debouncedDesc || undefined,
+          feedback: completedTab.debouncedFeedback || undefined,
+          status: completedTab.filters.status || undefined,
           project: project || undefined,
         }),
         Promise.resolve(fetchRequestSettings?.()).catch(() => undefined),
@@ -417,6 +303,18 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
       setActive(a);
       setStaged(s);
       setCompleted(c);
+      if (activeTab.page > 0 && a.content.length === 0) {
+        const clamped = Math.max(0, a.totalPages - 1);
+        if (clamped < activeTab.page) activeTab.setPage(clamped);
+      }
+      if (stagedTab.page > 0 && s.content.length === 0) {
+        const clamped = Math.max(0, s.totalPages - 1);
+        if (clamped < stagedTab.page) stagedTab.setPage(clamped);
+      }
+      if (completedTab.page > 0 && c.content.length === 0) {
+        const clamped = Math.max(0, c.totalPages - 1);
+        if (clamped < completedTab.page) completedTab.setPage(clamped);
+      }
       if (pendingScrollRef.current) {
         setScrollTrigger((n) => n + 1);
       }
@@ -430,17 +328,6 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
       if (settings && typeof settings.reopenToBottom === 'boolean') {
         setReopenToBottom(settings.reopenToBottom);
       }
-      if (!subTabRestoredRef.current && !subTabTouchedRef.current) {
-        subTabRestoredRef.current = true;
-        if (
-          settings &&
-          (settings.lastSubTab === 'active' || settings.lastSubTab === 'staged' || settings.lastSubTab === 'completed')
-        ) {
-          setSubTab(settings.lastSubTab);
-        } else {
-          setSubTab('active');
-        }
-      }
       Promise.resolve(fetchRequestAccuracy?.(project)).then((acc) => {
         if (acc && typeof acc.accuracyPct === 'number') {
           setAccuracy(acc);
@@ -448,18 +335,44 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
       }).catch(() => {});
     } catch {
       setError('Failed to load feature requests.');
-      setSubTab((prev) => prev ?? 'active');
     } finally {
       setLoading(false);
     }
-  }, [activePage, stagedPage, completedPage, activeFeatureQ, activeDescQ, activeStatus,
-    stagedFeatureQ, stagedDescQ, stagedFeedbackQ,
-    completedFeatureQ, completedDescQ, completedFeedbackQ, completedStatus]);
+  }, [
+    project,
+    activeTab.page, activeTab.debouncedFeature, activeTab.debouncedDesc, activeTab.filters.status,
+    stagedTab.page, stagedTab.debouncedFeature, stagedTab.debouncedDesc, stagedTab.debouncedFeedback,
+    completedTab.page, completedTab.debouncedFeature, completedTab.debouncedDesc, completedTab.debouncedFeedback, completedTab.filters.status,
+  ]);
+
+  const executeLoadRef = useRef(executeLoad);
+  executeLoadRef.current = executeLoad;
+
+  // Coalesce overlapping load() calls (e.g. a mutation's reload + its WebSocket echo)
+  // so at most one in-flight load and one trailing reload run.
+  const load = useCallback(() => {
+    if (inFlightLoadRef.current) {
+      pendingReloadRef.current = true;
+      return inFlightLoadRef.current;
+    }
+    const run = (async () => {
+      try {
+        do {
+          pendingReloadRef.current = false;
+          await executeLoadRef.current();
+        } while (pendingReloadRef.current);
+      } finally {
+        inFlightLoadRef.current = null;
+      }
+    })();
+    inFlightLoadRef.current = run;
+    return run;
+  }, []);
 
   useEffect(() => {
     loadRef.current = load;
     load();
-  }, [load]);
+  }, [executeLoad, load]);
 
   // Keep the paginated table in view after its rows update (preventing a shorter
   // page from leaving the viewport scrolled down into the other table).
@@ -477,21 +390,21 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
   }, [scrollTrigger]);
 
   const handleActivePageChange = (page: number) => {
-    if (page === activePage) return;
+    if (page === activeTab.page) return;
     pendingScrollRef.current = 'active';
-    setActivePage(page);
+    activeTab.setPage(page);
   };
 
   const handleStagedPageChange = (page: number) => {
-    if (page === stagedPage) return;
+    if (page === stagedTab.page) return;
     pendingScrollRef.current = 'staged';
-    setStagedPage(page);
+    stagedTab.setPage(page);
   };
 
   const handleCompletedPageChange = (page: number) => {
-    if (page === completedPage) return;
+    if (page === completedTab.page) return;
     pendingScrollRef.current = 'completed';
-    setCompletedPage(page);
+    completedTab.setPage(page);
   };
 
   const runAction = async (id: number | 'new', fn: () => Promise<unknown>, done?: () => void) => {
@@ -528,7 +441,9 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
           values.description,
           values.parallelizable,
           values.straightToCompleted,
+          project,
         );
+        window.dispatchEvent(new CustomEvent('feature-requests:created'));
       }
     });
 
@@ -586,73 +501,23 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
 
   const canReopen = (r: FeatureRequest) => r.status === 'COMPLETED' || r.status === 'HUMAN_VERIFIED';
 
-  const reopenInFlight = useRef(false);
-  const reopenTextareaRef = useRef<HTMLTextAreaElement | null>(null);
-
-  // Reopen must never silently lose the typed comment: the modal only closes once the backend
-  // confirmed the reopen, failures are shown inside the modal, and the comment is kept for a retry.
-  const confirmReopen = async () => {
-    if (!reopenTarget || reopenInFlight.current) {
-      return;
-    }
-    const commentText = reopenTextareaRef.current ? reopenTextareaRef.current.value : reopenComment;
-    reopenInFlight.current = true;
-    setBusyId(reopenTarget.id);
-    setReopenError(null);
+  const handleReopen = async (id: number, comment: string | undefined, noPenalty: boolean) => {
+    setBusyId(id);
     try {
-      await reopenFeatureRequest(
-        reopenTarget.id,
-        withCommitPushPostfix(commentText, reopenCommitPush),
-        reopenNoPenalty,
-      );
-    } catch (e: any) {
-      setReopenError(e?.response?.data?.message || 'Reopen failed - your comment is kept, please retry.');
+      await reopenFeatureRequest(id, comment, noPenalty);
+    } catch (e) {
       setBusyId(null);
-      reopenInFlight.current = false;
-      return;
+      throw e;
     }
-    setReopenTarget(null);
-    setReopenComment('');
-    setReopenNoPenalty(false);
-    setReopenCommitPush(true);
-    setActivePage(0);
+    activeTab.setPage(0);
     try {
       await load();
     } catch {
       setError('Reopened, but refreshing the list failed.');
     } finally {
       setBusyId(null);
-      reopenInFlight.current = false;
     }
   };
-
-  const confirmReopenRef = useRef(confirmReopen);
-  confirmReopenRef.current = confirmReopen;
-
-  // Document-level hotkey so Cmd/Ctrl+Enter works wherever focus is while the modal is open.
-  useEffect(() => {
-    if (reopenTarget === null) {
-      return undefined;
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        // Never discard typed text via an accidental Escape; only an empty comment aborts.
-        const currentText = reopenTextareaRef.current ? reopenTextareaRef.current.value : reopenComment;
-        if (!currentText.trim() && !reopenInFlight.current) {
-          e.preventDefault();
-          setReopenTarget(null);
-        }
-        return;
-      }
-      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.isComposing) {
-        e.preventDefault();
-        e.stopPropagation();
-        confirmReopenRef.current();
-      }
-    };
-    document.addEventListener('keydown', onKey, true);
-    return () => document.removeEventListener('keydown', onKey, true);
-  }, [reopenTarget, reopenComment]);
 
   const confirmDelete = (r: FeatureRequest) => {
     if (window.confirm(`Delete request "${r.feature}"?`)) {
@@ -684,7 +549,7 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
 
   /** Drop the dragged row at the previewed edge of the target row; persists via POST /order. */
   const dropAt = async (targetId: number, edge: 'before' | 'after') => {
-    if (dragId === null || dragId === targetId) {
+    if (!project || dragId === null || dragId === targetId) {
       setDragId(null);
       setDropTarget(null);
       return;
@@ -698,7 +563,7 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
 
   /** Drop below the last row (released on the table's empty space); persists via POST /order. */
   const dropAtEnd = async () => {
-    if (dragId === null) return;
+    if (!project || dragId === null) return;
     const all = await fetchActiveRequests(0, 1000, { project: project || undefined });
     const ids = all.content.map((r) => r.id).filter((id) => id !== dragId);
     ids.push(dragId);
@@ -781,23 +646,14 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
   };
 
   const renderFeature = (feature: string, reqProject?: string) => {
-    const route = resolveFeatureRoute(feature);
-    if (!route) return feature;
     const key = (reqProject || project || 'default').trim();
-    const base =
-      projectUrls?.[key]?.replace(/\/+$/, '') ||
-      (key !== 'default' &&
-      key !== 'feature-requests' &&
-      typeof window !== 'undefined' &&
-      window.location.hostname.endsWith('.localhost')
-        ? `${window.location.protocol}//${key}.localhost`
-        : '');
-    const href = base ? `${base}${route}` : route;
+    const base = projectUrls?.[key]?.replace(/\/+$/, '');
+    if (!base) return feature;
     return (
       <span className="d-inline-flex align-items-center gap-1">
         <span>{feature}</span>
         <a
-          href={href}
+          href={base}
           target="_blank"
           rel="noopener noreferrer"
           className="text-muted d-inline-flex align-items-center text-decoration-none"
@@ -841,7 +697,6 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
 
   const isReopenedRow = (r: FeatureRequest) =>
     r.status === 'REOPENED' ||
-    Boolean(r.everCompleted) ||
     (r.reopenCount ?? 0) > 0 ||
     Boolean(r.lastReopenNoPenalty) ||
     Boolean(r.description && r.description.includes('**Reopened**'));
@@ -887,7 +742,349 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
     );
   };
 
-  if (loading || subTab === null) {
+  const canReorder = Boolean(project);
+
+  const uuidColumn: RequestsTableColumn = {
+    key: 'id',
+    header: 'ID',
+    headerStyle: { width: '115px' },
+    cellClassName: 'align-middle',
+    renderCell: (r) => renderUuid(r.uuid),
+  };
+
+  const projectColumn: RequestsTableColumn = {
+    key: 'project',
+    header: 'Project',
+    headerStyle: { width: '130px' },
+    cellClassName: 'align-middle',
+    renderCell: (r) => <Badge bg="secondary" className="fw-normal">{r.project || 'default'}</Badge>,
+  };
+
+  const createdColumn: RequestsTableColumn = {
+    key: 'createdAt',
+    header: 'Created',
+    headerStyle: { width: '135px' },
+    cellClassName: 'align-middle small text-muted',
+    renderCell: (r) => formatDate(r.createdAt),
+  };
+
+  const completedColumn: RequestsTableColumn = {
+    key: 'completedAt',
+    header: 'Completed',
+    headerStyle: { width: '135px' },
+    cellClassName: 'align-middle small text-muted',
+    renderCell: (r) => formatDate(r.completedAt || r.updatedAt),
+  };
+
+  const featureColumn = (width: string, toggleAriaLabel: string, inputAriaLabel: string): RequestsTableColumn => ({
+    key: 'feature',
+    header: 'Feature',
+    headerStyle: { width },
+    filter: { kind: 'text', field: 'feature', toggleAriaLabel, inputAriaLabel },
+    cellClassName: 'align-middle fw-semibold',
+    renderCell: (r) => renderFeature(r.feature, r.project),
+  });
+
+  const descriptionColumn = (toggleAriaLabel: string, inputAriaLabel: string): RequestsTableColumn => ({
+    key: 'description',
+    header: 'Description',
+    filter: { kind: 'text', field: 'description', toggleAriaLabel, inputAriaLabel },
+    cellClassName: 'align-middle',
+    renderCell: (r) => renderDescription(r),
+  });
+
+  const feedbackColumn = (toggleAriaLabel: string, inputAriaLabel: string): RequestsTableColumn => ({
+    key: 'feedback',
+    header: 'Feedback',
+    headerStyle: { width: '22%' },
+    filter: { kind: 'text', field: 'feedback', toggleAriaLabel, inputAriaLabel },
+    cellClassName: 'align-middle',
+    renderCell: (r) => renderFeedback(r),
+  });
+
+  const renderEditDeleteButtons = (r: FeatureRequest) => (
+    <>
+      <Button variant="outline-secondary" size="sm" className="me-1 mb-1" onClick={() => openEdit(r)}>
+        Edit
+      </Button>
+      <Button
+        variant="outline-danger"
+        size="sm"
+        className="mb-1"
+        disabled={busyId !== null}
+        onClick={() => confirmDelete(r)}
+      >
+        🗑
+      </Button>
+    </>
+  );
+
+  const activeColumns: RequestsTableColumn[] = [
+    {
+      key: 'reorder',
+      headerStyle: { width: '30px' },
+      headerAriaLabel: 'Reorder',
+      cellClassName: 'align-middle text-muted text-center',
+      renderCell: (r) => (
+        <span
+          title={canReorder ? 'Drag to reorder' : 'Select a project to reorder'}
+          draggable={canReorder && busyId === null}
+          onDragStart={(e) => {
+            if (!canReorder) {
+              e.preventDefault();
+              return;
+            }
+            if (e.dataTransfer) {
+              e.dataTransfer.effectAllowed = 'move';
+              e.dataTransfer.setData?.('text/plain', String(r.id));
+            }
+            setDragId(r.id);
+            setDropTarget(null);
+          }}
+          onDragEnd={() => {
+            setDragId(null);
+            setDropTarget(null);
+          }}
+          style={{ cursor: canReorder ? 'grab' : 'not-allowed', opacity: canReorder ? 1 : 0.4, display: 'inline-block', width: '100%' }}
+        >
+          ⋮⋮
+        </span>
+      ),
+    },
+    {
+      key: 'priority',
+      header: '#',
+      headerStyle: { width: '50px' },
+      cellClassName: 'align-middle fw-bold',
+      renderCell: (r) => r.priority ?? '—',
+    },
+    uuidColumn,
+    projectColumn,
+    featureColumn('25%', 'Search feature column', 'Filter active by feature'),
+    descriptionColumn('Search description column', 'Filter active by description'),
+    {
+      key: 'status',
+      header: 'Status',
+      headerStyle: { width: '130px' },
+      filter: {
+        kind: 'status',
+        field: 'status',
+        toggleAriaLabel: 'Filter active by status',
+        selectAriaLabel: 'Active status value',
+        options: activeStatusOptions,
+      },
+      cellClassName: 'align-middle',
+      renderCell: (r) => (
+        <>
+          {renderStatus(r, (s) => activeTab.setFilter('status', s))}{' '}
+          {r.completionFeedback && (
+            <Button
+              variant="link"
+              size="sm"
+              className="p-0 align-baseline text-decoration-none"
+              title="Completion feedback from the agent — click to read"
+              onClick={() => setZoomed(r)}
+            >
+              💬
+            </Button>
+          )}
+        </>
+      ),
+    },
+    {
+      key: 'parallelizable',
+      header: 'Parallelizable',
+      headerStyle: { width: '105px' },
+      cellClassName: 'align-middle',
+      renderCell: (r) => (
+        <Form.Check
+          type="switch"
+          id={`parallelizable-${r.id}`}
+          checked={r.parallelizable ?? true}
+          disabled={busyId !== null}
+          aria-label={`Parallelizable ${r.feature}`}
+          title={(r.parallelizable ?? true) ? 'Parallelizable: On (can run with other jobs)' : 'Parallelizable: Off (must run individually)'}
+          onChange={() =>
+            runAction(r.id, () =>
+              updateFeatureRequest(r.id, { parallelizable: !(r.parallelizable ?? true) }),
+            )
+          }
+        />
+      ),
+    },
+    createdColumn,
+    {
+      key: 'actions',
+      header: 'Actions',
+      headerClassName: 'text-end',
+      headerStyle: { width: '280px' },
+      isClearColumn: true,
+      cellClassName: 'text-end align-middle',
+      renderCell: (r, idx) => {
+        const globalIndex = active.number * active.size + idx;
+        const isFirst = globalIndex === 0;
+        const isLast = globalIndex === active.totalElements - 1;
+        return (
+          <>
+            <Button
+              variant="outline-secondary"
+              size="sm"
+              className="me-1 mb-1"
+              disabled={!canReorder || busyId !== null || isFirst}
+              title={canReorder ? 'Move to top (highest priority)' : 'Select a project to reorder'}
+              onClick={() => runAction(r.id, () => moveFeatureRequest(r.id, 'top'))}
+            >
+              ⏫
+            </Button>
+            <Button
+              variant="outline-secondary"
+              size="sm"
+              className="me-1 mb-1"
+              disabled={!canReorder || busyId !== null || isFirst}
+              title={canReorder ? 'Move up' : 'Select a project to reorder'}
+              onClick={() => runAction(r.id, () => moveFeatureRequest(r.id, 'up'))}
+            >
+              ↑
+            </Button>
+            <Button
+              variant="outline-secondary"
+              size="sm"
+              className="me-1 mb-1"
+              disabled={!canReorder || busyId !== null || isLast}
+              title={canReorder ? 'Move down' : 'Select a project to reorder'}
+              onClick={() => runAction(r.id, () => moveFeatureRequest(r.id, 'down'))}
+            >
+              ↓
+            </Button>
+            <Button
+              variant="outline-secondary"
+              size="sm"
+              className="me-1 mb-1"
+              disabled={!canReorder || busyId !== null || isLast}
+              title={canReorder ? 'Move to bottom (lowest priority)' : 'Select a project to reorder'}
+              onClick={() => runAction(r.id, () => moveFeatureRequest(r.id, 'bottom'))}
+            >
+              ⏬
+            </Button>
+            <Button
+              variant={r.onHold ? 'outline-success' : 'outline-warning'}
+              size="sm"
+              className="me-1 mb-1"
+              disabled={busyId !== null}
+              title={r.onHold ? 'Release from hold' : 'Put on hold'}
+              onClick={() => runAction(r.id, () => setFeatureRequestHold(r.id, !r.onHold))}
+            >
+              {r.onHold ? 'Release' : 'Hold'}
+            </Button>
+            {renderEditDeleteButtons(r)}
+          </>
+        );
+      },
+    },
+  ];
+
+  const stagedColumns: RequestsTableColumn[] = [
+    uuidColumn,
+    projectColumn,
+    featureColumn('22%', 'Search staged feature column', 'Filter staged by feature'),
+    descriptionColumn('Search staged description column', 'Filter staged by description'),
+    feedbackColumn('Search staged feedback column', 'Filter staged by feedback'),
+    {
+      key: 'status',
+      header: 'Status',
+      headerStyle: { width: '130px' },
+      cellClassName: 'align-middle',
+      renderCell: (r) => renderStatus(r, () => {}),
+    },
+    createdColumn,
+    completedColumn,
+    {
+      key: 'actions',
+      header: 'Actions',
+      headerClassName: 'text-end',
+      headerStyle: { width: '280px' },
+      isClearColumn: true,
+      cellClassName: 'text-end align-middle',
+      renderCell: (r) => (
+        <>
+          <Button
+            variant="outline-success"
+            size="sm"
+            className="me-1 mb-1"
+            disabled={busyId !== null}
+            title="Mark as human verified (moves to Completed)"
+            onClick={() => runAction(r.id, () => verifyFeatureRequest(r.id))}
+          >
+            Verify
+          </Button>
+          {canReopen(r) && (
+            <Button
+              variant="outline-info"
+              size="sm"
+              className="me-1 mb-1"
+              disabled={busyId !== null}
+              title="Send back for rework (moves to top of Active)"
+              onClick={() => setReopenTarget(r)}
+            >
+              Reopen
+            </Button>
+          )}
+          {renderEditDeleteButtons(r)}
+        </>
+      ),
+    },
+  ];
+
+  const completedColumns: RequestsTableColumn[] = [
+    uuidColumn,
+    projectColumn,
+    featureColumn('22%', 'Search completed feature column', 'Filter completed by feature'),
+    descriptionColumn('Search completed description column', 'Filter completed by description'),
+    feedbackColumn('Search completed feedback column', 'Filter completed by feedback'),
+    {
+      key: 'status',
+      header: 'Status',
+      headerStyle: { width: '130px' },
+      filter: {
+        kind: 'status',
+        field: 'status',
+        toggleAriaLabel: 'Filter completed by status',
+        selectAriaLabel: 'Completed status value',
+        options: completedStatusOptions,
+      },
+      cellClassName: 'align-middle',
+      renderCell: (r) => renderStatus(r, (s) => completedTab.setFilter('status', s)),
+    },
+    createdColumn,
+    completedColumn,
+    {
+      key: 'actions',
+      header: 'Actions',
+      headerClassName: 'text-end',
+      headerStyle: { width: '220px' },
+      isClearColumn: true,
+      cellClassName: 'text-end align-middle',
+      renderCell: (r) => (
+        <>
+          {canReopen(r) && (
+            <Button
+              variant="outline-info"
+              size="sm"
+              className="me-1 mb-1"
+              disabled={busyId !== null}
+              title="Send back for rework (moves to top of Active)"
+              onClick={() => setReopenTarget(r)}
+            >
+              Reopen
+            </Button>
+          )}
+          {renderEditDeleteButtons(r)}
+        </>
+      ),
+    },
+  ];
+
+  if (loading) {
     return (
       <div className="text-center p-4">
         <Spinner animation="border" size="sm" /> Loading requests…
@@ -949,26 +1146,40 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
                 const min = Math.min(...vals);
                 const max = Math.max(...vals);
                 const pad = (max - min) * 0.1 || 2;
+                const yMin = Math.max(0, min - pad);
+                const yMax = Math.min(100, max + pad);
+                const ySpan = yMax - yMin || 1;
                 const color = accuracy.accuracyPct >= 90 ? '#198754' : accuracy.accuracyPct >= 75 ? '#d97706' : '#dc3545';
+                const points = pts
+                  .map((p, idx) => {
+                    const x = (idx / (pts.length - 1)) * 100;
+                    const y = 2 + (1 - (p.value - yMin) / ySpan) * 16;
+                    return `${x.toFixed(2)},${y.toFixed(2)}`;
+                  })
+                  .join(' ');
                 return (
                   <div
                     className="d-flex align-items-center border rounded px-1 bg-light flex-grow-1"
                     style={{ height: 24, minWidth: 84 }}
                     title="Reward Level trend over completed requests"
                   >
-                    <ResponsiveContainer width="100%" height={20}>
-                      <LineChart data={pts}>
-                        <YAxis hide domain={[Math.max(0, min - pad), Math.min(100, max + pad)]} />
-                        <Line
-                          type="monotone"
-                          dataKey="value"
-                          stroke={color}
-                          strokeWidth={1.75}
-                          dot={false}
-                          isAnimationActive={false}
-                        />
-                      </LineChart>
-                    </ResponsiveContainer>
+                    <svg
+                      width="100%"
+                      height={20}
+                      viewBox="0 0 100 20"
+                      preserveAspectRatio="none"
+                      aria-label="Reward Level sparkline"
+                    >
+                      <polyline
+                        fill="none"
+                        stroke={color}
+                        strokeWidth={1.75}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        vectorEffect="non-scaling-stroke"
+                        points={points}
+                      />
+                    </svg>
                   </div>
                 );
               })()}
@@ -1030,11 +1241,13 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
         id="feature-requests-subtabs"
         activeKey={subTab}
         onSelect={(k) => {
-          if (k !== 'active' && k !== 'staged' && k !== 'completed') return;
-          subTabTouchedRef.current = true;
-          subTabRestoredRef.current = true;
+          if (!isSubTab(k)) return;
           setSubTab(k);
-          Promise.resolve(updateRequestSettings?.({ lastSubTab: k })).catch(() => {});
+          try {
+            window.localStorage?.setItem(SUB_TAB_STORAGE_KEY, k);
+          } catch {
+            // Ignore storage access errors
+          }
         }}
         className="mb-3"
       >
@@ -1046,314 +1259,88 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
             </span>
           }
         >
-      <h6 ref={activeSectionRef} className="fw-bold mb-2">
-        Active{' '}
-        {activeFiltering && <small className="text-muted fw-normal">({active.totalElements} match{active.totalElements === 1 ? '' : 'es'})</small>}
-      </h6>
-      <Table hover responsive size="sm">
-        <thead>
-          <tr>
-            <th style={{ width: '30px' }} aria-label="Reorder" />
-            <th style={{ width: '50px' }}>#</th>
-            <th style={{ width: '115px' }}>ID</th>
-            <th style={{ width: '130px' }}>Project</th>
-            <th style={{ width: '25%' }}>
-              Feature{' '}
-              <Button
-                variant="link"
-                size="sm"
-                className="p-0 text-decoration-none"
-                title="Search this column (fuzzy, all pages)"
-                aria-label="Search feature column"
-                onClick={() => toggleOpen('feature', openActive, setOpenActive)}
-              >
-                🔍
-              </Button>
-            </th>
-            <th>
-              Description{' '}
-              <Button
-                variant="link"
-                size="sm"
-                className="p-0 text-decoration-none"
-                title="Search this column (fuzzy, all pages)"
-                aria-label="Search description column"
-                onClick={() => toggleOpen('description', openActive, setOpenActive)}
-              >
-                🔍
-              </Button>
-            </th>
-            <th style={{ width: '130px' }}>
-              Status{' '}
-              <Button
-                variant="link"
-                size="sm"
-                className="p-0 text-decoration-none"
-                title="Filter by status (or click a status badge)"
-                aria-label="Filter active by status"
-                onClick={() => toggleOpen('status', openActive, setOpenActive)}
-              >
-                🏷
-              </Button>
-            </th>
-            <th style={{ width: '105px' }}>Parallelizable</th>
-            <th style={{ width: '135px' }}>Created</th>
-            <th className="text-end" style={{ width: '280px' }}>Actions</th>
-          </tr>
-          {(openActive !== null || activeFiltering) && (
-            <tr>
-              <th /><th /><th /><th />
-              <th>
-                {(openActive === 'feature' || activeFeature !== '') && (
-                  <Form.Control
-                    size="sm"
-                    placeholder="Fuzzy search…"
-                    aria-label="Filter active by feature"
-                    value={activeFeature}
-                    onChange={(e) => setActiveFeature(e.target.value)}
-                  />
-                )}
-              </th>
-              <th>
-                {(openActive === 'description' || activeDesc !== '') && (
-                  <Form.Control
-                    size="sm"
-                    placeholder="Fuzzy search…"
-                    aria-label="Filter active by description"
-                    value={activeDesc}
-                    onChange={(e) => setActiveDesc(e.target.value)}
-                  />
-                )}
-              </th>
-              <th>
-                {(openActive === 'status' || activeStatus !== '') && (
-                  <Form.Select
-                    size="sm"
-                    aria-label="Active status value"
-                    value={activeStatus}
-                    onChange={(e) => { setActiveStatus(e.target.value); setActivePage(0); }}
-                  >
-                    <option value="">All statuses</option>
-                    {activeStatusOptions.map((s) => (
-                      <option key={s} value={s}>{s.replace('_', ' ')}</option>
-                    ))}
-                  </Form.Select>
-                )}
-              </th>
-              <th /><th />
-              <th className="text-end">
-                {activeFiltering && (
-                  <Button variant="link" size="sm" className="p-0" onClick={clearActive}>
-                    Clear
-                  </Button>
-                )}
-              </th>
-            </tr>
-          )}
-        </thead>
-        <tbody
-          onDragOver={(e) => {
-            e.preventDefault();
-          }}
-          onDragLeave={(e) => {
-            const related = e.relatedTarget as Node | null;
-            if (!related || !e.currentTarget.contains(related)) {
-              setDropTarget(null);
-            }
-          }}
-          onDrop={(e) => {
-            // Reached only from the table's empty space (row drops stop propagation): land at the end.
-            e.preventDefault();
-            setDropTarget(null);
-            dropAtEnd();
-          }}
-        >
-          {active.content.map((r, idx) => {
-            // Page-local idx is not enough: on a full first page the last row is not
-            // globally last (and vice versa), so edge-disabling uses the global position.
-            const globalIndex = active.number * active.size + idx;
-            const isFirst = globalIndex === 0;
-            const isLast = globalIndex === active.totalElements - 1;
-            const dropEdge = dropEdgeOfRow(r.id);
-            const rowClasses = [r.onHold ? 'table-warning' : '', dropEdge ? `drop-edge-${dropEdge}` : '']
-              .filter(Boolean)
-              .join(' ');
-            return (
-            <tr
-              key={r.id}
-              className={rowClasses}
-              data-drop-edge={dropEdge}
-              style={edgeStyle(r.id)}
-              onDragEnter={(e) => {
+          <h6 ref={activeSectionRef} className="fw-bold mb-2">
+            Active{' '}
+            {activeTab.isFiltering && (
+              <small className="text-muted fw-normal">
+                ({active.totalElements} match{active.totalElements === 1 ? '' : 'es'})
+              </small>
+            )}
+          </h6>
+          <RequestsTable
+            page={active}
+            columns={activeColumns}
+            filters={activeTab.filters}
+            onFilterChange={activeTab.setFilter}
+            onClearFilters={activeTab.clear}
+            isFiltering={activeTab.isFiltering}
+            onPageChange={handleActivePageChange}
+            emptyMessage="Nothing active — use Add, or long-press anywhere in the app to file one with its location prefilled."
+            tbodyProps={{
+              onDragOver: (e) => {
                 e.preventDefault();
-                if (dragId !== null) {
-                  if (dragId === r.id) {
-                    setDropTarget(null);
-                  } else {
-                    setDropTarget({ id: r.id, edge: edgeOf(e, e.currentTarget) });
-                  }
-                }
-              }}
-              onDragOver={(e) => {
-                e.preventDefault();
-                if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-                if (dragId !== null) {
-                  if (dragId === r.id) {
-                    if (dropTarget !== null) setDropTarget(null);
-                  } else {
-                    const edge = edgeOf(e, e.currentTarget);
-                    if (!dropTarget || dropTarget.id !== r.id || dropTarget.edge !== edge) {
-                      setDropTarget({ id: r.id, edge });
-                    }
-                  }
-                }
-              }}
-              onDragLeave={(e) => {
+              },
+              onDragLeave: (e) => {
                 const related = e.relatedTarget as Node | null;
                 if (!related || !e.currentTarget.contains(related)) {
-                  setDropTarget((prev) => (prev?.id === r.id ? null : prev));
+                  setDropTarget(null);
                 }
-              }}
-              onDrop={(e) => {
+              },
+              onDrop: (e) => {
                 e.preventDefault();
-                e.stopPropagation();
-                const edge = edgeOf(e, e.currentTarget);
                 setDropTarget(null);
-                dropAt(r.id, edge);
-              }}
-            >
-              <td
-                className="align-middle text-muted text-center"
-                title="Drag to reorder"
-                draggable={busyId === null}
-                onDragStart={(e) => {
-                  if (e.dataTransfer) {
-                    e.dataTransfer.effectAllowed = 'move';
-                    e.dataTransfer.setData?.('text/plain', String(r.id));
+                dropAtEnd();
+              },
+            }}
+            rowProps={(r) => {
+              const dropEdge = dropEdgeOfRow(r.id);
+              const rowClasses = [r.onHold ? 'table-warning' : '', dropEdge ? `drop-edge-${dropEdge}` : '']
+                .filter(Boolean)
+                .join(' ');
+              return {
+                className: rowClasses,
+                'data-drop-edge': dropEdge,
+                style: edgeStyle(r.id),
+                onDragEnter: (e) => {
+                  e.preventDefault();
+                  if (dragId !== null) {
+                    if (dragId === r.id) {
+                      setDropTarget(null);
+                    } else {
+                      setDropTarget({ id: r.id, edge: edgeOf(e, e.currentTarget) });
+                    }
                   }
-                  setDragId(r.id);
-                  setDropTarget(null);
-                }}
-                onDragEnd={() => {
-                  setDragId(null);
-                  setDropTarget(null);
-                }}
-                style={{ cursor: 'grab' }}
-              >
-                ⋮⋮
-              </td>
-              <td className="align-middle fw-bold">{r.priority ?? '—'}</td>
-              <td className="align-middle">{renderUuid(r.uuid)}</td>
-              <td className="align-middle"><Badge bg="secondary" className="fw-normal">{r.project || 'default'}</Badge></td>
-              <td className="align-middle fw-semibold">{renderFeature(r.feature, r.project)}</td>
-              <td className="align-middle">{renderDescription(r)}</td>
-              <td className="align-middle">
-                {renderStatus(r, (s) => { setActiveStatus(s); setActivePage(0); })}{' '}
-                {r.completionFeedback && (
-                  <Button
-                    variant="link"
-                    size="sm"
-                    className="p-0 align-baseline text-decoration-none"
-                    title="Completion feedback from the agent — click to read"
-                    onClick={() => setZoomed(r)}
-                  >
-                    💬
-                  </Button>
-                )}
-              </td>
-              <td className="align-middle">
-                <Form.Check
-                  type="switch"
-                  id={`parallelizable-${r.id}`}
-                  checked={r.parallelizable ?? true}
-                  disabled={busyId !== null}
-                  aria-label={`Parallelizable ${r.feature}`}
-                  title={(r.parallelizable ?? true) ? 'Parallelizable: On (can run with other jobs)' : 'Parallelizable: Off (must run individually)'}
-                  onChange={() =>
-                    runAction(r.id, () =>
-                      updateFeatureRequest(r.id, { parallelizable: !(r.parallelizable ?? true) }),
-                    )
+                },
+                onDragOver: (e) => {
+                  e.preventDefault();
+                  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+                  if (dragId !== null) {
+                    if (dragId === r.id) {
+                      if (dropTarget !== null) setDropTarget(null);
+                    } else {
+                      const edge = edgeOf(e, e.currentTarget);
+                      if (!dropTarget || dropTarget.id !== r.id || dropTarget.edge !== edge) {
+                        setDropTarget({ id: r.id, edge });
+                      }
+                    }
                   }
-                />
-              </td>
-              <td className="align-middle small text-muted">{formatDate(r.createdAt)}</td>
-              <td className="text-end align-middle">
-                <Button
-                  variant="outline-secondary"
-                  size="sm"
-                  className="me-1 mb-1"
-                  disabled={busyId !== null || isFirst}
-                  title="Move to top (highest priority)"
-                  onClick={() => runAction(r.id, () => moveFeatureRequest(r.id, 'top'))}
-                >
-                  ⏫
-                </Button>
-                <Button
-                  variant="outline-secondary"
-                  size="sm"
-                  className="me-1 mb-1"
-                  disabled={busyId !== null || isFirst}
-                  title="Move up"
-                  onClick={() => runAction(r.id, () => moveFeatureRequest(r.id, 'up'))}
-                >
-                  ↑
-                </Button>
-                <Button
-                  variant="outline-secondary"
-                  size="sm"
-                  className="me-1 mb-1"
-                  disabled={busyId !== null || isLast}
-                  title="Move down"
-                  onClick={() => runAction(r.id, () => moveFeatureRequest(r.id, 'down'))}
-                >
-                  ↓
-                </Button>
-                <Button
-                  variant="outline-secondary"
-                  size="sm"
-                  className="me-1 mb-1"
-                  disabled={busyId !== null || isLast}
-                  title="Move to bottom (lowest priority)"
-                  onClick={() => runAction(r.id, () => moveFeatureRequest(r.id, 'bottom'))}
-                >
-                  ⏬
-                </Button>
-                <Button
-                  variant={r.onHold ? 'outline-success' : 'outline-warning'}
-                  size="sm"
-                  className="me-1 mb-1"
-                  disabled={busyId !== null}
-                  title={r.onHold ? 'Release from hold' : 'Put on hold'}
-                  onClick={() => runAction(r.id, () => setFeatureRequestHold(r.id, !r.onHold))}
-                >
-                  {r.onHold ? 'Release' : 'Hold'}
-                </Button>
-                <Button variant="outline-secondary" size="sm" className="me-1 mb-1" onClick={() => openEdit(r)}>
-                  Edit
-                </Button>
-                <Button
-                  variant="outline-danger"
-                  size="sm"
-                  className="mb-1"
-                  disabled={busyId !== null}
-                  onClick={() => confirmDelete(r)}
-                >
-                  🗑
-                </Button>
-              </td>
-            </tr>
-            );
-          })}
-          {active.content.length === 0 && (
-            <tr>
-              <td colSpan={10} className="text-center py-4 text-muted">
-                Nothing active — use Add, or long-press anywhere in the app to file one with its location prefilled.
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </Table>
-      <CustomPagination currentPage={active.number} totalPages={active.totalPages} onPageChange={handleActivePageChange} />
+                },
+                onDragLeave: (e) => {
+                  const related = e.relatedTarget as Node | null;
+                  if (!related || !e.currentTarget.contains(related)) {
+                    setDropTarget((prev) => (prev?.id === r.id ? null : prev));
+                  }
+                },
+                onDrop: (e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const edge = edgeOf(e, e.currentTarget);
+                  setDropTarget(null);
+                  dropAt(r.id, edge);
+                },
+              };
+            }}
+          />
         </Tab>
 
         <Tab
@@ -1364,176 +1351,26 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
             </span>
           }
         >
-      <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-        <h6 ref={stagedSectionRef} className="fw-bold mb-0">
-          Staged{' '}
-          {stagedFiltering && <small className="text-muted fw-normal">({staged.totalElements} match{staged.totalElements === 1 ? '' : 'es'})</small>}
-        </h6>
-      </div>
-      <Table hover responsive size="sm">
-        <thead>
-          <tr>
-            <th style={{ width: '115px' }}>ID</th>
-            <th style={{ width: '130px' }}>Project</th>
-            <th style={{ width: '22%' }}>
-              Feature{' '}
-              <Button
-                variant="link"
-                size="sm"
-                className="p-0 text-decoration-none"
-                title="Search this column (fuzzy, all pages)"
-                aria-label="Search staged feature column"
-                onClick={() => toggleOpen('feature', openStaged, setOpenStaged)}
-              >
-                🔍
-              </Button>
-            </th>
-            <th>
-              Description{' '}
-              <Button
-                variant="link"
-                size="sm"
-                className="p-0 text-decoration-none"
-                title="Search this column (fuzzy, all pages)"
-                aria-label="Search staged description column"
-                onClick={() => toggleOpen('description', openStaged, setOpenStaged)}
-              >
-                🔍
-              </Button>
-            </th>
-            <th style={{ width: '22%' }}>
-              Feedback{' '}
-              <Button
-                variant="link"
-                size="sm"
-                className="p-0 text-decoration-none"
-                title="Search this column (fuzzy, all pages)"
-                aria-label="Search staged feedback column"
-                onClick={() => toggleOpen('feedback', openStaged, setOpenStaged)}
-              >
-                🔍
-              </Button>
-            </th>
-            <th style={{ width: '130px' }}>Status</th>
-            <th style={{ width: '135px' }}>Created</th>
-            <th style={{ width: '135px' }}>Completed</th>
-            <th className="text-end" style={{ width: '280px' }}>Actions</th>
-          </tr>
-          {(openStaged !== null || stagedFiltering) && (
-            <tr>
-              <th />
-              <th />
-              <th>
-                {(openStaged === 'feature' || stagedFeature !== '') && (
-                  <Form.Control
-                    size="sm"
-                    placeholder="Fuzzy search…"
-                    aria-label="Filter staged by feature"
-                    value={stagedFeature}
-                    onChange={(e) => setStagedFeature(e.target.value)}
-                  />
-                )}
-              </th>
-              <th>
-                {(openStaged === 'description' || stagedDesc !== '') && (
-                  <Form.Control
-                    size="sm"
-                    placeholder="Fuzzy search…"
-                    aria-label="Filter staged by description"
-                    value={stagedDesc}
-                    onChange={(e) => setStagedDesc(e.target.value)}
-                  />
-                )}
-              </th>
-              <th>
-                {(openStaged === 'feedback' || stagedFeedback !== '') && (
-                  <Form.Control
-                    size="sm"
-                    placeholder="Fuzzy search…"
-                    aria-label="Filter staged by feedback"
-                    value={stagedFeedback}
-                    onChange={(e) => setStagedFeedback(e.target.value)}
-                  />
-                )}
-              </th>
-              <th /><th /><th /><th />
-              <th className="text-end">
-                {stagedFiltering && (
-                  <Button variant="link" size="sm" className="p-0" onClick={clearStaged}>
-                    Clear
-                  </Button>
-                )}
-              </th>
-            </tr>
-          )}
-        </thead>
-        <tbody>
-          {staged.content.map((r) => (
-            <tr key={r.id}>
-              <td className="align-middle">{renderUuid(r.uuid)}</td>
-              <td className="align-middle"><Badge bg="secondary" className="fw-normal">{r.project || 'default'}</Badge></td>
-              <td className="align-middle fw-semibold">{renderFeature(r.feature, r.project)}</td>
-              <td className="align-middle">{renderDescription(r)}</td>
-              <td className="align-middle">{renderFeedback(r)}</td>
-              <td className="align-middle">{renderStatus(r, () => {})}</td>
-              <td className="align-middle small text-muted">{formatDate(r.createdAt)}</td>
-              <td className="align-middle small text-muted">{formatDate(r.completedAt || r.updatedAt)}</td>
-              <td className="text-end align-middle">
-                <Button
-                  variant="outline-success"
-                  size="sm"
-                  className="me-1 mb-1"
-                  disabled={busyId !== null}
-                  title="Mark as human verified (moves to Completed)"
-                  onClick={() => runAction(r.id, () => verifyFeatureRequest(r.id))}
-                >
-                  Verify
-                </Button>
-                {canReopen(r) && (
-                  <Button
-                    variant="outline-info"
-                    size="sm"
-                    className="me-1 mb-1"
-                    disabled={busyId !== null}
-                    title="Send back for rework (moves to top of Active)"
-                    onClick={() => {
-                      setReopenError(null);
-                      setReopenTarget(r);
-                      setReopenComment('');
-                    }}
-                  >
-                    Reopen
-                  </Button>
-                )}
-                <Button variant="outline-secondary" size="sm" className="me-1 mb-1" onClick={() => openEdit(r)}>
-                  Edit
-                </Button>
-                <Button
-                  variant="outline-danger"
-                  size="sm"
-                  className="mb-1"
-                  disabled={busyId !== null}
-                  onClick={() => confirmDelete(r)}
-                >
-                  🗑
-                </Button>
-              </td>
-            </tr>
-          ))}
-          {staged.content.length === 0 && (
-            <tr>
-              <td colSpan={9} className="text-center py-4 text-muted">
-                Nothing staged for verification.
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </Table>
-      <CustomPagination
-        currentPage={staged.number}
-        totalPages={staged.totalPages}
-        onPageChange={handleStagedPageChange}
-      />
+          <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+            <h6 ref={stagedSectionRef} className="fw-bold mb-0">
+              Staged{' '}
+              {stagedTab.isFiltering && (
+                <small className="text-muted fw-normal">
+                  ({staged.totalElements} match{staged.totalElements === 1 ? '' : 'es'})
+                </small>
+              )}
+            </h6>
+          </div>
+          <RequestsTable
+            page={staged}
+            columns={stagedColumns}
+            filters={stagedTab.filters}
+            onFilterChange={stagedTab.setFilter}
+            onClearFilters={stagedTab.clear}
+            isFiltering={stagedTab.isFiltering}
+            onPageChange={handleStagedPageChange}
+            emptyMessage="Nothing staged for verification."
+          />
         </Tab>
 
         <Tab
@@ -1544,209 +1381,110 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
             </span>
           }
         >
-      <h6 ref={completedSectionRef} className="fw-bold mb-2">
-        Completed{' '}
-        {completedFiltering && <small className="text-muted fw-normal">({completed.totalElements} match{completed.totalElements === 1 ? '' : 'es'})</small>}
-      </h6>
-      {dailyCompleted.length > 0 && (
-        <div
-          aria-label="Day by day completed count"
-          data-daily-points={dailyCompleted.map((d) => `${d.date}:${d.count}`).join(',')}
-          className="mb-3 p-2 bg-light border rounded"
-          style={{ width: '100%', height: 150 }}
-        >
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={dailyCompleted} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} />
-              <XAxis dataKey="date" tick={{ fontSize: 11 }} />
-              <YAxis allowDecimals={false} width={32} tick={{ fontSize: 11 }} />
-              <Tooltip cursor={{ fill: 'transparent' }} />
-              <Bar dataKey="count" name="Completed" fill="#198754" barSize={28} radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      )}
-      <Table hover responsive size="sm">
-        <thead>
-          <tr>
-            <th style={{ width: '115px' }}>ID</th>
-            <th style={{ width: '130px' }}>Project</th>
-            <th style={{ width: '22%' }}>
-              Feature{' '}
-              <Button
-                variant="link"
-                size="sm"
-                className="p-0 text-decoration-none"
-                title="Search this column (fuzzy, all pages)"
-                aria-label="Search completed feature column"
-                onClick={() => toggleOpen('feature', openCompleted, setOpenCompleted)}
+          <h6 ref={completedSectionRef} className="fw-bold mb-2">
+            Completed{' '}
+            {completedTab.isFiltering && (
+              <small className="text-muted fw-normal">
+                ({completed.totalElements} match{completed.totalElements === 1 ? '' : 'es'})
+              </small>
+            )}
+          </h6>
+          {dailyCompleted.length > 0 && (() => {
+            const svgW = 600;
+            const svgH = 134;
+            const margin = { top: 10, right: 16, bottom: 22, left: 32 };
+            const plotW = svgW - margin.left - margin.right;
+            const plotH = svgH - margin.top - margin.bottom;
+            const maxCount = Math.max(1, ...dailyCompleted.map((d) => d.count));
+            const yTicks = Array.from(new Set([0, Math.ceil(maxCount / 2), maxCount]));
+            const slotW = plotW / dailyCompleted.length;
+            const barW = Math.min(28, slotW * 0.65);
+            const labelStep = Math.max(1, Math.ceil(dailyCompleted.length / 8));
+            return (
+              <div
+                aria-label="Day by day completed count"
+                data-daily-points={dailyCompleted.map((d) => `${d.date}:${d.count}`).join(',')}
+                className="mb-3 p-2 bg-light border rounded"
+                style={{ width: '100%', height: 150 }}
               >
-                🔍
-              </Button>
-            </th>
-            <th>
-              Description{' '}
-              <Button
-                variant="link"
-                size="sm"
-                className="p-0 text-decoration-none"
-                title="Search this column (fuzzy, all pages)"
-                aria-label="Search completed description column"
-                onClick={() => toggleOpen('description', openCompleted, setOpenCompleted)}
-              >
-                🔍
-              </Button>
-            </th>
-            <th style={{ width: '22%' }}>
-              Feedback{' '}
-              <Button
-                variant="link"
-                size="sm"
-                className="p-0 text-decoration-none"
-                title="Search this column (fuzzy, all pages)"
-                aria-label="Search completed feedback column"
-                onClick={() => toggleOpen('feedback', openCompleted, setOpenCompleted)}
-              >
-                🔍
-              </Button>
-            </th>
-            <th style={{ width: '130px' }}>
-              Status{' '}
-              <Button
-                variant="link"
-                size="sm"
-                className="p-0 text-decoration-none"
-                title="Filter by status (or click a status badge)"
-                aria-label="Filter completed by status"
-                onClick={() => toggleOpen('status', openCompleted, setOpenCompleted)}
-              >
-                🏷
-              </Button>
-            </th>
-            <th style={{ width: '135px' }}>Created</th>
-            <th style={{ width: '135px' }}>Completed</th>
-            <th className="text-end" style={{ width: '220px' }}>Actions</th>
-          </tr>
-          {(openCompleted !== null || completedFiltering) && (
-            <tr>
-              <th />
-              <th />
-              <th>
-                {(openCompleted === 'feature' || completedFeature !== '') && (
-                  <Form.Control
-                    size="sm"
-                    placeholder="Fuzzy search…"
-                    aria-label="Filter completed by feature"
-                    value={completedFeature}
-                    onChange={(e) => setCompletedFeature(e.target.value)}
-                  />
-                )}
-              </th>
-              <th>
-                {(openCompleted === 'description' || completedDesc !== '') && (
-                  <Form.Control
-                    size="sm"
-                    placeholder="Fuzzy search…"
-                    aria-label="Filter completed by description"
-                    value={completedDesc}
-                    onChange={(e) => setCompletedDesc(e.target.value)}
-                  />
-                )}
-              </th>
-              <th>
-                {(openCompleted === 'feedback' || completedFeedback !== '') && (
-                  <Form.Control
-                    size="sm"
-                    placeholder="Fuzzy search…"
-                    aria-label="Filter completed by feedback"
-                    value={completedFeedback}
-                    onChange={(e) => setCompletedFeedback(e.target.value)}
-                  />
-                )}
-              </th>
-              <th>
-                {(openCompleted === 'status' || completedStatus !== '') && (
-                  <Form.Select
-                    size="sm"
-                    aria-label="Completed status value"
-                    value={completedStatus}
-                    onChange={(e) => { setCompletedStatus(e.target.value); setCompletedPage(0); }}
-                  >
-                    <option value="">All statuses</option>
-                    {completedStatusOptions.map((s) => (
-                      <option key={s} value={s}>{s.replace('_', ' ')}</option>
-                    ))}
-                  </Form.Select>
-                )}
-              </th>
-              <th /><th />
-              <th className="text-end">
-                {completedFiltering && (
-                  <Button variant="link" size="sm" className="p-0" onClick={clearCompleted}>
-                    Clear
-                  </Button>
-                )}
-              </th>
-            </tr>
-          )}
-        </thead>
-        <tbody>
-          {completed.content.map((r) => (
-            <tr key={r.id}>
-              <td className="align-middle">{renderUuid(r.uuid)}</td>
-              <td className="align-middle"><Badge bg="secondary" className="fw-normal">{r.project || 'default'}</Badge></td>
-              <td className="align-middle fw-semibold">{renderFeature(r.feature, r.project)}</td>
-              <td className="align-middle">{renderDescription(r)}</td>
-              <td className="align-middle">{renderFeedback(r)}</td>
-              <td className="align-middle">{renderStatus(r, (s) => { setCompletedStatus(s); setCompletedPage(0); })}</td>
-              <td className="align-middle small text-muted">{formatDate(r.createdAt)}</td>
-              <td className="align-middle small text-muted">{formatDate(r.completedAt || r.updatedAt)}</td>
-              <td className="text-end align-middle">
-                {canReopen(r) && (
-                  <Button
-                    variant="outline-info"
-                    size="sm"
-                    className="me-1 mb-1"
-                    disabled={busyId !== null}
-                    title="Send back for rework (moves to top of Active)"
-                    onClick={() => {
-                      setReopenError(null);
-                      setReopenTarget(r);
-                      setReopenComment('');
-                    }}
-                  >
-                    Reopen
-                  </Button>
-                )}
-                <Button variant="outline-secondary" size="sm" className="me-1 mb-1" onClick={() => openEdit(r)}>
-                  Edit
-                </Button>
-                <Button
-                  variant="outline-danger"
-                  size="sm"
-                  className="mb-1"
-                  disabled={busyId !== null}
-                  onClick={() => confirmDelete(r)}
+                <svg
+                  width="100%"
+                  height="100%"
+                  viewBox={`0 0 ${svgW} ${svgH}`}
+                  preserveAspectRatio="none"
+                  role="img"
+                  aria-label="Day by day completed bar chart"
                 >
-                  🗑
-                </Button>
-              </td>
-            </tr>
-          ))}
-          {completed.content.length === 0 && (
-            <tr>
-              <td colSpan={9} className="text-center py-4 text-muted">
-                Nothing completed yet.
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </Table>
-      <CustomPagination
-        currentPage={completed.number}
-        totalPages={completed.totalPages}
-        onPageChange={handleCompletedPageChange}
-      />
+                  {yTicks.map((tick) => {
+                    const y = margin.top + plotH - (tick / maxCount) * plotH;
+                    return (
+                      <g key={tick}>
+                        <line
+                          x1={margin.left}
+                          x2={svgW - margin.right}
+                          y1={y}
+                          y2={y}
+                          stroke="#dee2e6"
+                          strokeDasharray="3 3"
+                        />
+                        <text
+                          x={margin.left - 6}
+                          y={y + 4}
+                          fontSize={11}
+                          fill="#6c757d"
+                          textAnchor="end"
+                        >
+                          {tick}
+                        </text>
+                      </g>
+                    );
+                  })}
+                  {dailyCompleted.map((d, idx) => {
+                    const barH = (d.count / maxCount) * plotH;
+                    const cx = margin.left + idx * slotW + slotW / 2;
+                    const x = cx - barW / 2;
+                    const y = margin.top + plotH - barH;
+                    return (
+                      <g key={d.date}>
+                        <rect
+                          x={x}
+                          y={y}
+                          width={barW}
+                          height={barH}
+                          rx={3}
+                          ry={3}
+                          fill="#198754"
+                        >
+                          <title>{`${d.date}: ${d.count} completed`}</title>
+                        </rect>
+                        {(idx % labelStep === 0 || idx === dailyCompleted.length - 1) && (
+                          <text
+                            x={cx}
+                            y={svgH - 5}
+                            fontSize={11}
+                            fill="#6c757d"
+                            textAnchor="middle"
+                          >
+                            {d.date}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
+                </svg>
+              </div>
+            );
+          })()}
+          <RequestsTable
+            page={completed}
+            columns={completedColumns}
+            filters={completedTab.filters}
+            onFilterChange={completedTab.setFilter}
+            onClearFilters={completedTab.clear}
+            isFiltering={completedTab.isFiltering}
+            onPageChange={handleCompletedPageChange}
+            emptyMessage="Nothing completed yet."
+          />
         </Tab>
       </Tabs>
 
@@ -1765,74 +1503,12 @@ export const FeatureRequestsTab: React.FC<FeatureRequestsTabProps> = ({
         onSubmit={saveForm}
       />
 
-      {/* Reopen with a comment explaining what to fix (appended to the description) */}
-      <Modal
-        show={reopenTarget !== null}
-        onHide={() => {
-          if (!reopenInFlight.current) setReopenTarget(null);
-        }}
-        backdrop="static"
-        keyboard={false}
-        centered
-        data-escape-guard={reopenComment.trim().length > 0 ? 'true' : undefined}
-      >
-        <Modal.Header closeButton>
-          <Modal.Title>Reopen “{reopenTarget?.feature}”</Modal.Title>
-        </Modal.Header>
-        <Modal.Body>
-          {reopenError && <Alert variant="danger">{reopenError}</Alert>}
-          <Form.Group>
-            <Form.Label>Why is it being reopened? (optional)</Form.Label>
-            <Form.Control
-              ref={reopenTextareaRef}
-              as="textarea"
-              rows={4}
-              value={reopenComment}
-              onChange={(e) => setReopenComment(e.target.value)}
-              placeholder="What still needs fixing…"
-              autoFocus
-            />
-            <Form.Text className="text-muted">
-              Saved at the end of the description so the next pass picks up the context. Moves to the top of Active as Reopened.
-            </Form.Text>
-          </Form.Group>
-          <Form.Check
-            id="reopen-no-penalty"
-            type="checkbox"
-            className="mt-3"
-            label="Don't Count for a penalty"
-            checked={reopenNoPenalty}
-            onChange={(e) => setReopenNoPenalty(e.target.checked)}
-          />
-          <Form.Check
-            id="reopen-commit-push-check"
-            type="checkbox"
-            className="mt-2"
-            label="Commit and push upon completion"
-            checked={reopenCommitPush}
-            onChange={(e) => setReopenCommitPush(e.target.checked)}
-          />
-        </Modal.Body>
-        <Modal.Footer>
-          <Button
-            variant="secondary"
-            disabled={busyId !== null}
-            onClick={() => {
-              if (!reopenInFlight.current) setReopenTarget(null);
-            }}
-          >
-            Cancel
-          </Button>
-          <Button
-            variant="info"
-            data-modal-confirm="true"
-            disabled={busyId !== null}
-            onClick={() => confirmReopen()}
-          >
-            {busyId !== null ? 'Reopening…' : 'Reopen'}
-          </Button>
-        </Modal.Footer>
-      </Modal>
+      <ReopenModal
+        target={reopenTarget}
+        busy={busyId !== null}
+        onClose={() => setReopenTarget(null)}
+        onReopen={handleReopen}
+      />
 
       {/* Description zoom popup with rendered Markdown */}
       <Modal show={zoomed !== null} onHide={() => setZoomed(null)} size="lg" centered>

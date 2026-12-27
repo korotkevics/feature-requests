@@ -71,4 +71,15 @@ describe('RequestChatPreview', () => {
     const badImg = screen.getByAltText('bad') as HTMLImageElement;
     expect(badImg.getAttribute('src') || '').toBe('');
   });
+
+  it('allows avif data:image URLs and blocks svg+xml data URLs', () => {
+    const avifDataUrl = 'data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYx';
+    const svgDataUrl = 'data:image/svg+xml;base64,PHN2Zy8+';
+    const desc = `![avif](${avifDataUrl})\n\n![svg](${svgDataUrl})`;
+
+    render(<RequestChatPreview description={desc} />);
+
+    expect((screen.getByAltText('avif') as HTMLImageElement).getAttribute('src')).toBe(avifDataUrl);
+    expect((screen.getByAltText('svg') as HTMLImageElement).getAttribute('src') || '').toBe('');
+  });
 });

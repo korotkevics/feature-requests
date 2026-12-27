@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Container, Form, Navbar } from 'react-bootstrap';
 import {
   FeatureRequestsTab,
@@ -13,7 +13,7 @@ export default function App() {
     return params.get('project') || '';
   });
 
-  useEffect(() => {
+  const fetchProjects = useCallback(() => {
     fetch('/api/requests/projects')
       .then((res) => (res.ok ? res.json() : []))
       .then((data) => {
@@ -23,6 +23,14 @@ export default function App() {
       })
       .catch(() => setProjects(['feature-requests']));
   }, []);
+
+  useEffect(() => {
+    fetchProjects();
+    window.addEventListener('feature-requests:created', fetchProjects);
+    return () => {
+      window.removeEventListener('feature-requests:created', fetchProjects);
+    };
+  }, [fetchProjects]);
 
   configureFeatureRequests({
     baseUrl: '/api/requests',

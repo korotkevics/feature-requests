@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import axios from 'axios';
+import { apiRequest } from '../api/featureRequestApi';
 import FeatureRequestModal, { type FeatureRequestFormValues } from './FeatureRequestModal';
 import {
   collectFeatureLocation,
@@ -53,6 +53,31 @@ const SuggestionCapture: React.FC<SuggestionCaptureProps> = ({
   const timerRef = useRef<number | null>(null);
   const hideRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const suppressClickCleanupRef = useRef<(() => void) | null>(null);
+
+  const clearSuppressClick = useCallback(() => {
+    suppressClickCleanupRef.current?.();
+    suppressClickCleanupRef.current = null;
+  }, []);
+
+  const armSuppressClick = useCallback(() => {
+    clearSuppressClick();
+    const onCaptureClick = (e: MouseEvent) => {
+      clearSuppressClick();
+      const target = e.target as HTMLElement | null;
+      const inNoSuggest = e.composedPath?.().some(
+        (n) => n instanceof HTMLElement && n.hasAttribute('data-no-suggest')
+      );
+      if (inNoSuggest || target?.closest?.('[data-no-suggest]')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation?.();
+    };
+    window.addEventListener('click', onCaptureClick, true);
+    suppressClickCleanupRef.current = () => {
+      window.removeEventListener('click', onCaptureClick, true);
+    };
+  }, [clearSuppressClick]);
 
   const clearTimer = () => {
     if (timerRef.current !== null) {
@@ -71,6 +96,7 @@ const SuggestionCapture: React.FC<SuggestionCaptureProps> = ({
 
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
+      clearSuppressClick();
       const target = e.target as HTMLElement;
       // Never react to presses on our own button/modal (including inside Shadow DOM):
       // the click that opens the form starts with a pointerdown, which must not dismiss the button.
@@ -104,6 +130,7 @@ const SuggestionCapture: React.FC<SuggestionCaptureProps> = ({
           return formatBreadcrumb(app, sections, fallback);
         })();
         setButtonPos({ x: press.x, y: press.y, feature: crumb });
+        armSuppressClick();
         hideRef.current = window.setTimeout(hideButton, BUTTON_TTL_MS);
       }, HOLD_MS);
     };
@@ -144,8 +171,9 @@ const SuggestionCapture: React.FC<SuggestionCaptureProps> = ({
       window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('keydown', onKeyDown);
       clearTimer();
+      clearSuppressClick();
     };
-  }, [getAppLabel, hideButton]);
+  }, [getAppLabel, hideButton, armSuppressClick, clearSuppressClick]);
 
   const openForm = () => {
     if (!buttonPos) return;
@@ -159,7 +187,7 @@ const SuggestionCapture: React.FC<SuggestionCaptureProps> = ({
     const onOpenFeatureRequest = (event: Event) => {
       const customEvent = event as CustomEvent<{ feature?: string; description?: string }>;
       event.preventDefault();
-      setFeature(customEvent.detail?.feature || 'Research / Runs');
+      setFeature(customEvent.detail?.feature || 'General');
       setDescription(customEvent.detail?.description || '');
       hideButton();
       setShowForm(true);
@@ -176,10 +204,14 @@ const SuggestionCapture: React.FC<SuggestionCaptureProps> = ({
 
   const submit = async (values: FeatureRequestFormValues) => {
     try {
-      await axios.post(apiBaseUrl.replace(/\/+$/, ''), {
-        ...values,
-        project,
+      await apiRequest(apiBaseUrl.replace(/\/+$/, ''), {
+        method: 'POST',
+        json: {
+          ...values,
+          project,
+        },
       });
+      window.dispatchEvent(new CustomEvent('feature-requests:created'));
       setShowToast(true);
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
       toastTimerRef.current = window.setTimeout(() => setShowToast(false), 3500);
@@ -237,7 +269,7 @@ const SuggestionCapture: React.FC<SuggestionCaptureProps> = ({
             zIndex: 2100,
           }}
         >
-          Filed! Track it under Maintenance → Feature Requests.
+          Filed! Feature request submitted.
         </div>
       )}
     </>

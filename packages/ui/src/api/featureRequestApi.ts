@@ -1,5 +1,3 @@
-import axios from 'axios';
-
 export type FeatureRequestStatus = 'OPEN' | 'IN_PROGRESS' | 'COMPLETED' | 'HUMAN_VERIFIED' | 'REOPENED' | 'TIMED_OUT';
 
 export interface FeatureRequest {
@@ -29,7 +27,6 @@ export interface RequestSettings {
   allowedParallelization: number;
   timeoutMinutes?: number;
   reopenToBottom?: boolean;
-  lastSubTab?: RequestSubTab;
 }
 
 export interface DailyCompletedCount {
@@ -68,11 +65,6 @@ export const configureFeatureRequests = (opts: { baseUrl?: string; project?: str
 export const getFeatureRequestsBaseUrl = () => BASE;
 export const getDefaultProject = () => DEFAULT_PROJECT;
 
-export const fetchFeatureRequests = async (): Promise<FeatureRequest[]> => {
-  const response = await axios.get<FeatureRequest[]>(BASE);
-  return response.data;
-};
-
 /** Per-column fuzzy filters (each matches only its own column) + exact status filter. */
 export interface RequestFilters {
   feature?: string;
@@ -94,76 +86,107 @@ const filterParams = (f?: RequestFilters) => {
   };
 };
 
+const buildUrl = (path: string, params?: Record<string, string | number | undefined>): string => {
+  if (!params) return path;
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== '') {
+      search.set(key, String(value));
+    }
+  }
+  const qs = search.toString();
+  return qs ? `${path}?${qs}` : path;
+};
+
+/** Minimal native fetch wrapper returning parsed JSON and throwing an Error with response metadata on non-2xx. */
+export const apiRequest = async <T>(
+  url: string,
+  init: RequestInit & { json?: unknown } = {},
+): Promise<T> => {
+  const { json, headers, ...rest } = init;
+  const res = await fetch(url, {
+    ...rest,
+    headers: {
+      ...(json !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...headers,
+    },
+    ...(json !== undefined ? { body: JSON.stringify(json) } : {}),
+  });
+  if (!res.ok) {
+    let data: { message?: string } | undefined;
+    try {
+      data = await res.json();
+    } catch {
+      data = undefined;
+    }
+    const err = new Error(data?.message || `Request failed with status ${res.status}`) as Error & {
+      response?: { status: number; data: unknown };
+    };
+    err.response = { status: res.status, data };
+    throw err;
+  }
+  if (res.status === 204) {
+    return undefined as T;
+  }
+  const text = await res.text();
+  return (text ? JSON.parse(text) : undefined) as T;
+};
+
 export const fetchActiveRequests = async (
   page = 0,
   size = 10,
   filters?: RequestFilters,
-): Promise<Page<FeatureRequest>> => {
-  const response = await axios.get<Page<FeatureRequest>>(BASE + '/active', {
-    params: { page, size, ...filterParams(filters) },
-  });
-  return response.data;
-};
+): Promise<Page<FeatureRequest>> =>
+  apiRequest<Page<FeatureRequest>>(buildUrl(BASE + '/active', { page, size, ...filterParams(filters) }));
 
 export const fetchStagedRequests = async (
   page = 0,
   size = 10,
   filters?: RequestFilters,
-): Promise<Page<FeatureRequest>> => {
-  const response = await axios.get<Page<FeatureRequest>>(BASE + '/staged', {
-    params: { page, size, ...filterParams(filters) },
-  });
-  return response.data;
-};
+): Promise<Page<FeatureRequest>> =>
+  apiRequest<Page<FeatureRequest>>(buildUrl(BASE + '/staged', { page, size, ...filterParams(filters) }));
 
 export const fetchCompletedRequests = async (
   page = 0,
   size = 10,
   filters?: RequestFilters,
-): Promise<Page<FeatureRequest>> => {
-  const response = await axios.get<Page<FeatureRequest>>(BASE + '/completed', {
-    params: { page, size, ...filterParams(filters) },
-  });
-  return response.data;
-};
+): Promise<Page<FeatureRequest>> =>
+  apiRequest<Page<FeatureRequest>>(buildUrl(BASE + '/completed', { page, size, ...filterParams(filters) }));
 
-export const verifyFeatureRequest = async (id: number): Promise<FeatureRequest> => {
-  const response = await axios.post<FeatureRequest>(`${BASE}/${id}/advance`, {});
-  return response.data;
-};
+export const verifyFeatureRequest = async (id: number): Promise<FeatureRequest> =>
+  apiRequest<FeatureRequest>(`${BASE}/${id}/advance`, { method: 'POST', json: { verify: true } });
 
 /** Distinct statuses present globally (for the status filter dropdowns). */
-export const fetchDistinctStatuses = async (): Promise<string[]> => {
-  const response = await axios.get<string[]>(BASE + '/statuses');
-  return response.data;
-};
+export const fetchDistinctStatuses = async (): Promise<string[]> =>
+  apiRequest<string[]>(BASE + '/statuses');
 
 export const moveFeatureRequest = async (
   id: number,
   direction: 'up' | 'down' | 'top' | 'bottom',
-): Promise<FeatureRequest> => {
-  const response = await axios.post<FeatureRequest>(`${BASE}/${id}/move`, { direction });
-  return response.data;
-};
+): Promise<FeatureRequest> =>
+  apiRequest<FeatureRequest>(`${BASE}/${id}/move`, { method: 'POST', json: { direction } });
 
-export const reorderFeatureRequests = async (ids: number[]): Promise<FeatureRequest[]> => {
-  const response = await axios.post<FeatureRequest[]>(BASE + '/order', { ids });
-  return response.data;
-};
+export const reorderFeatureRequests = async (ids: number[]): Promise<FeatureRequest[]> =>
+  apiRequest<FeatureRequest[]>(BASE + '/order', { method: 'POST', json: { ids } });
 
 export const createFeatureRequest = async (
   feature: string,
   description?: string,
   parallelizable?: boolean,
   straightToCompleted?: boolean,
+  project?: string,
 ): Promise<FeatureRequest> => {
-  const response = await axios.post<FeatureRequest>(BASE, {
-    feature,
-    description,
-    ...(parallelizable !== undefined ? { parallelizable } : {}),
-    ...(straightToCompleted !== undefined ? { straightToCompleted } : {}),
+  const effectiveProject = project?.trim() || DEFAULT_PROJECT;
+  return apiRequest<FeatureRequest>(BASE, {
+    method: 'POST',
+    json: {
+      feature,
+      description,
+      ...(parallelizable !== undefined ? { parallelizable } : {}),
+      ...(straightToCompleted !== undefined ? { straightToCompleted } : {}),
+      ...(effectiveProject ? { project: effectiveProject } : {}),
+    },
   });
-  return response.data;
 };
 
 export const updateFeatureRequest = async (
@@ -175,51 +198,44 @@ export const updateFeatureRequest = async (
     straightToCompleted?: boolean;
     lastReopenNoPenalty?: boolean;
   },
-): Promise<FeatureRequest> => {
-  const response = await axios.patch<FeatureRequest>(`${BASE}/${id}`, patch);
-  return response.data;
-};
+): Promise<FeatureRequest> =>
+  apiRequest<FeatureRequest>(`${BASE}/${id}`, { method: 'PATCH', json: patch });
 
-export const fetchRequestSettings = async (): Promise<RequestSettings> => {
-  const response = await axios.get<RequestSettings>(`${BASE}/settings`);
-  return response.data;
-};
+export const fetchRequestSettings = async (): Promise<RequestSettings> =>
+  apiRequest<RequestSettings>(`${BASE}/settings`);
 
 export const updateRequestSettings = async (
   settings: number | Partial<RequestSettings>,
 ): Promise<RequestSettings> => {
   const payload = typeof settings === 'number' ? { allowedParallelization: settings } : settings;
-  const response = await axios.put<RequestSettings>(`${BASE}/settings`, payload);
-  return response.data;
+  return apiRequest<RequestSettings>(`${BASE}/settings`, { method: 'PUT', json: payload });
 };
 
 export const fetchRequestAccuracy = async (project?: string): Promise<RequestAccuracy> => {
   const effectiveProject = project?.trim() || DEFAULT_PROJECT;
-  const response = await axios.get<RequestAccuracy>(`${BASE}/accuracy`, {
-    params: effectiveProject ? { project: effectiveProject } : undefined,
-  });
-  return response.data;
+  return apiRequest<RequestAccuracy>(
+    buildUrl(`${BASE}/accuracy`, effectiveProject ? { project: effectiveProject } : undefined),
+  );
 };
 
 export const reopenFeatureRequest = async (
   id: number,
   comment?: string,
   noPenalty = false,
-): Promise<FeatureRequest> => {
-  const response = await axios.post<FeatureRequest>(`${BASE}/${id}/reopen`, {
-    comment: comment?.trim() || null,
-    ...(noPenalty ? { noPenalty: true } : {}),
+): Promise<FeatureRequest> =>
+  apiRequest<FeatureRequest>(`${BASE}/${id}/reopen`, {
+    method: 'POST',
+    json: {
+      comment: comment?.trim() || null,
+      ...(noPenalty ? { noPenalty: true } : {}),
+    },
   });
-  return response.data;
-};
 
-export const setFeatureRequestHold = async (id: number, onHold: boolean): Promise<FeatureRequest> => {
-  const response = await axios.post<FeatureRequest>(`${BASE}/${id}/hold`, { onHold });
-  return response.data;
-};
+export const setFeatureRequestHold = async (id: number, onHold: boolean): Promise<FeatureRequest> =>
+  apiRequest<FeatureRequest>(`${BASE}/${id}/hold`, { method: 'POST', json: { onHold } });
 
 export const deleteFeatureRequest = async (id: number): Promise<void> => {
-  await axios.delete(`${BASE}/${id}`);
+  await apiRequest<void>(`${BASE}/${id}`, { method: 'DELETE' });
 };
 
 export const statusBadgeVariant: Record<FeatureRequestStatus, string> = {

@@ -1,7 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import axios from 'axios';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
-  fetchFeatureRequests,
+  configureFeatureRequests,
   fetchActiveRequests,
   fetchStagedRequests,
   fetchCompletedRequests,
@@ -15,89 +14,155 @@ import {
   statusBadgeVariant,
 } from './featureRequestApi';
 
-vi.mock('axios', () => ({
-  default: {
-    get: vi.fn(),
-    post: vi.fn(),
-    patch: vi.fn(),
-    delete: vi.fn(),
-  },
-}));
+const mockJsonResponse = (data: unknown, status = 200) =>
+  ({
+    ok: status >= 200 && status < 300,
+    status,
+    text: async () => (data === undefined ? '' : JSON.stringify(data)),
+    json: async () => data,
+  }) as Response;
 
 describe('featureRequestApi', () => {
+  const fetchMock = vi.fn();
+
   beforeEach(() => {
-    vi.clearAllMocks();
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+    configureFeatureRequests({ baseUrl: '/api/requests', project: '' });
   });
 
-  it('lists requests from the base endpoint', async () => {
-    const rows = [{ id: 1, feature: 'Overview / P&L Chart', status: 'OPEN', onHold: false }];
-    vi.mocked(axios.get).mockResolvedValueOnce({ data: rows });
-    expect(await fetchFeatureRequests()).toEqual(rows);
-    expect(axios.get).toHaveBeenCalledWith('/api/requests');
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('includes DEFAULT_PROJECT in createFeatureRequest and allows an explicit project override', async () => {
+    fetchMock.mockResolvedValue(mockJsonResponse({ id: 10 }));
+    configureFeatureRequests({ project: 'alpha' });
+
+    await createFeatureRequest('Charts / Zoom', 'Add zoom');
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/requests',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          feature: 'Charts / Zoom',
+          description: 'Add zoom',
+          project: 'alpha',
+        }),
+      }),
+    );
+
+    await createFeatureRequest('Charts / Zoom', 'Add zoom', true, false, 'beta');
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/requests',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          feature: 'Charts / Zoom',
+          description: 'Add zoom',
+          parallelizable: true,
+          straightToCompleted: false,
+          project: 'beta',
+        }),
+      }),
+    );
   });
 
   it('fetches the paged active and completed tables', async () => {
-    vi.mocked(axios.get).mockResolvedValueOnce({
-      data: { content: [{ id: 1 }], totalPages: 3, totalElements: 21, number: 0, size: 10 },
-    });
+    fetchMock.mockResolvedValueOnce(
+      mockJsonResponse({ content: [{ id: 1 }], totalPages: 3, totalElements: 21, number: 0, size: 10 }),
+    );
     const page = await fetchActiveRequests(0, 10);
-    expect(axios.get).toHaveBeenCalledWith('/api/requests/active', { params: { page: 0, size: 10 } });
+    expect(fetchMock).toHaveBeenCalledWith('/api/requests/active?page=0&size=10', expect.any(Object));
     expect(page.totalPages).toBe(3);
 
-    vi.mocked(axios.get).mockResolvedValueOnce({ data: { content: [], totalPages: 0 } });
+    fetchMock.mockResolvedValueOnce(mockJsonResponse({ content: [], totalPages: 0 }));
     await fetchStagedRequests(1, 10);
-    expect(axios.get).toHaveBeenCalledWith('/api/requests/staged', { params: { page: 1, size: 10 } });
+    expect(fetchMock).toHaveBeenCalledWith('/api/requests/staged?page=1&size=10', expect.any(Object));
 
-    vi.mocked(axios.get).mockResolvedValueOnce({ data: { content: [], totalPages: 0 } });
+    fetchMock.mockResolvedValueOnce(mockJsonResponse({ content: [], totalPages: 0 }));
     await fetchCompletedRequests(2, 10);
-    expect(axios.get).toHaveBeenCalledWith('/api/requests/completed', { params: { page: 2, size: 10 } });
+    expect(fetchMock).toHaveBeenCalledWith('/api/requests/completed?page=2&size=10', expect.any(Object));
   });
 
   it('sends per-column fuzzy filters and status to the server so they span all pages', async () => {
-    vi.mocked(axios.get).mockResolvedValue({ data: { content: [] } });
+    fetchMock.mockResolvedValue(mockJsonResponse({ content: [] }));
     await fetchActiveRequests(0, 10, { feature: 'chart', status: 'OPEN' });
-    expect(axios.get).toHaveBeenCalledWith('/api/requests/active', {
-      params: { page: 0, size: 10, feature: 'chart', status: 'OPEN' },
-    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/requests/active?page=0&size=10&feature=chart&status=OPEN',
+      expect.any(Object),
+    );
 
     await fetchCompletedRequests(1, 10, { feedback: 'wired toggle' });
-    expect(axios.get).toHaveBeenCalledWith('/api/requests/completed', {
-      params: { page: 1, size: 10, feedback: 'wired toggle' },
-    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/requests/completed?page=1&size=10&feedback=wired+toggle',
+      expect.any(Object),
+    );
 
     // Blank filters are omitted, not sent as empty strings.
     await fetchActiveRequests(0, 10, { feature: '   ', description: '' });
-    expect(axios.get).toHaveBeenCalledWith('/api/requests/active', {
-      params: { page: 0, size: 10 },
-    });
+    expect(fetchMock).toHaveBeenCalledWith('/api/requests/active?page=0&size=10', expect.any(Object));
 
-    vi.mocked(axios.get).mockResolvedValueOnce({ data: ['OPEN', 'COMPLETED'] });
+    fetchMock.mockResolvedValueOnce(mockJsonResponse(['OPEN', 'COMPLETED']));
     expect(await fetchDistinctStatuses()).toEqual(['OPEN', 'COMPLETED']);
-    expect(axios.get).toHaveBeenCalledWith('/api/requests/statuses');
+    expect(fetchMock).toHaveBeenCalledWith('/api/requests/statuses', expect.any(Object));
   });
 
   it('persists drag-and-drop order', async () => {
-    vi.mocked(axios.post).mockResolvedValue({ data: [] });
+    fetchMock.mockResolvedValue(mockJsonResponse([]));
     await reorderFeatureRequests([3, 1, 2]);
-    expect(axios.post).toHaveBeenCalledWith('/api/requests/order', { ids: [3, 1, 2] });
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/requests/order',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ ids: [3, 1, 2] }),
+      }),
+    );
   });
 
-  it('creates, reopens with a comment, holds and deletes', async () => {
-    vi.mocked(axios.post).mockResolvedValue({ data: { id: 7 } });
+  it('creates, verifies, reopens with a comment, holds and deletes', async () => {
+    fetchMock.mockResolvedValue(mockJsonResponse({ id: 7 }));
     await createFeatureRequest('Ideas / Table', 'Add **export**.');
-    expect(axios.post).toHaveBeenCalledWith('/api/requests', {
-      feature: 'Ideas / Table',
-      description: 'Add **export**.',
-    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/requests',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          feature: 'Ideas / Table',
+          description: 'Add **export**.',
+        }),
+      }),
+    );
 
     await verifyFeatureRequest(7);
-    expect(axios.post).toHaveBeenCalledWith('/api/requests/7/advance', {});
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/requests/7/advance',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ verify: true }),
+      }),
+    );
     await reopenFeatureRequest(7, 'still flickers');
-    expect(axios.post).toHaveBeenCalledWith('/api/requests/7/reopen', { comment: 'still flickers' });
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/requests/7/reopen',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ comment: 'still flickers' }),
+      }),
+    );
     await setFeatureRequestHold(7, true);
-    expect(axios.post).toHaveBeenCalledWith('/api/requests/7/hold', { onHold: true });
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/requests/7/hold',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ onHold: true }),
+      }),
+    );
     await deleteFeatureRequest(7);
-    expect(axios.delete).toHaveBeenCalledWith('/api/requests/7');
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/requests/7',
+      expect.objectContaining({ method: 'DELETE' }),
+    );
   });
 
   it('maps every status to a badge variant', () => {

@@ -1,18 +1,24 @@
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import axios from 'axios';
 import SuggestionCapture from './SuggestionCapture';
 
-vi.mock('axios', () => ({
-  default: { post: vi.fn().mockResolvedValue({}) },
-}));
+const fetchMock = vi.fn();
 
 describe('SuggestionCapture', () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => '{}',
+      json: async () => ({}),
+    } as Response);
+    vi.stubGlobal('fetch', fetchMock);
   });
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   it('opens the prefilled form when the summoned button is clicked', async () => {
@@ -134,18 +140,24 @@ describe('SuggestionCapture', () => {
     vi.useRealTimers();
 
     await waitFor(() =>
-      expect(axios.post).toHaveBeenCalledWith('http://requests.localhost/api/requests', {
-        feature: 'Overview / P&L Chart',
-        description: 'Fix the chart\n\nCommit and push the change upon completion.',
-        parallelizable: true,
-        project: 'default',
-        straightToCompleted: false,
-      }),
+      expect(fetchMock).toHaveBeenCalledWith(
+        'http://requests.localhost/api/requests',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            feature: 'Overview / P&L Chart',
+            description: 'Fix the chart\n\nCommit and push the change upon completion.',
+            parallelizable: true,
+            straightToCompleted: false,
+            project: 'default',
+          }),
+        }),
+      ),
     );
   });
 
   it('includes Straight to Completed unchecked by default and sends straightToCompleted: true when checked', async () => {
-    vi.mocked(axios.post).mockClear();
+    fetchMock.mockClear();
     render(
       <div data-app="Overview">
         <div data-feature="P&L Chart">
@@ -175,11 +187,19 @@ describe('SuggestionCapture', () => {
     vi.useRealTimers();
 
     await waitFor(() =>
-      expect(axios.post).toHaveBeenCalledWith('http://requests.localhost/api/requests', expect.objectContaining({
-        feature: 'Overview / P&L Chart',
-        project: 'default',
-        straightToCompleted: true,
-      })),
+      expect(fetchMock).toHaveBeenCalledWith(
+        'http://requests.localhost/api/requests',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            feature: 'Overview / P&L Chart',
+            description: 'Commit and push the change upon completion.',
+            parallelizable: true,
+            straightToCompleted: true,
+            project: 'default',
+          }),
+        }),
+      ),
     );
   });
 
@@ -249,15 +269,15 @@ describe('SuggestionCapture', () => {
 
   it('opens the modal prefilled when feature-requests:open is dispatched', async () => {
     render(
-      <div data-app="Research">
-        <SuggestionCapture getAppLabel={() => 'Research'} />
+      <div data-app="Dashboard">
+        <SuggestionCapture getAppLabel={() => 'Dashboard'} />
       </div>
     );
 
     const event = new CustomEvent('feature-requests:open', {
       cancelable: true,
       detail: {
-        feature: 'Research / Runs',
+        feature: 'Dashboard / Overview',
         description: 'Verify run uuid-1234',
       },
     });
@@ -268,7 +288,60 @@ describe('SuggestionCapture', () => {
     expect(event.defaultPrevented).toBe(true);
     const featureInput = screen.getByPlaceholderText('Overview / P&L Chart') as HTMLInputElement;
     const descInput = screen.getByLabelText(/Description/i) as HTMLTextAreaElement;
-    expect(featureInput.value).toBe('Research / Runs');
+    expect(featureInput.value).toBe('Dashboard / Overview');
     expect(descInput.value).toBe('Verify run uuid-1234');
+  });
+
+  it('suppresses the synthetic release click after 600ms hold on [data-menu-item] and [role="tab"]', async () => {
+    const onMenuClick = vi.fn((e: React.MouseEvent) => e.preventDefault());
+    const onTabClick = vi.fn();
+    render(
+      <div>
+        <nav>
+          <a href="/metrics" data-menu-item="Metrics" onClick={onMenuClick}>
+            <span data-testid="menu-link">Metrics</span>
+          </a>
+        </nav>
+        <div role="tablist">
+          <button type="button" role="tab" onClick={onTabClick}>
+            Details
+          </button>
+        </div>
+        <div data-app="Overview">
+          <SuggestionCapture getAppLabel={() => 'Overview'} />
+        </div>
+      </div>
+    );
+
+    // Long-press on menu link -> summons 💡 and suppresses release click.
+    const menuLink = screen.getByTestId('menu-link');
+    fireEvent.pointerDown(menuLink, { clientX: 40, clientY: 100, isPrimary: true, button: 0 });
+    act(() => {
+      vi.advanceTimersByTime(650);
+    });
+    expect(screen.getByTitle('File a new feature request for this spot')).toBeTruthy();
+
+    fireEvent.pointerUp(menuLink, { clientX: 40, clientY: 100, isPrimary: true, button: 0 });
+    fireEvent.click(menuLink);
+    expect(onMenuClick).not.toHaveBeenCalled();
+
+    // Long-press on tab -> summons 💡 and suppresses release click.
+    const tab = screen.getByRole('tab', { name: 'Details' });
+    fireEvent.pointerDown(tab, { clientX: 80, clientY: 120, isPrimary: true, button: 0 });
+    act(() => {
+      vi.advanceTimersByTime(650);
+    });
+    fireEvent.pointerUp(tab, { clientX: 80, clientY: 120, isPrimary: true, button: 0 });
+    fireEvent.click(tab);
+    expect(onTabClick).not.toHaveBeenCalled();
+
+    // Short-click (< 600ms) on menu link is NOT suppressed.
+    fireEvent.pointerDown(menuLink, { clientX: 40, clientY: 100, isPrimary: true, button: 0 });
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    fireEvent.pointerUp(menuLink, { clientX: 40, clientY: 100, isPrimary: true, button: 0 });
+    fireEvent.click(menuLink);
+    expect(onMenuClick).toHaveBeenCalledTimes(1);
   });
 });

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TARGET_DIR="${1:-$HOME/.agents/plugins/feature-requests}"
+TARGET_DIR="${1:-$HOME/.gemini/config/plugins/feature-requests}"
 
 mkdir -p "$(dirname "$TARGET_DIR")"
 ln -sfn "$SCRIPT_DIR" "$TARGET_DIR"

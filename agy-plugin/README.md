@@ -8,7 +8,7 @@ Standalone skill and MCP server for managing Feature Requests from any repositor
 ```bash
 ./install.sh
 ```
-This symlinks the plugin into `~/.agents/plugins/feature-requests`.
+This symlinks the plugin into `~/.gemini/config/plugins/feature-requests`.
 
 ### Single repository
 ```bash

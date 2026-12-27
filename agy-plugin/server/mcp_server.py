@@ -69,10 +69,10 @@ def tool_requests_get(arguments):
     view = arguments.get("view", "active")
     if view == "all":
         return _call_requests(lambda: _requests_http_request(params={"project": project}))
-    if view in ("statuses", "projects", "guide", "accuracy"):
+    if view in ("statuses", "projects", "guide"):
         return _call_requests(lambda: _requests_http_request(view))
-    if view == "next-batch":
-        return _call_requests(lambda: _requests_http_request("next-batch", params={"project": project}))
+    if view in ("next-batch", "accuracy"):
+        return _call_requests(lambda: _requests_http_request(view, params={"project": project}))
     if view not in ("active", "staged", "completed"):
         return f"Error: unknown view '{view}'. Expected active, staged, completed, all, statuses, projects, guide, accuracy, or next-batch."
     params = {
