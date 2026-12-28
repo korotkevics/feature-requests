@@ -1,10 +1,14 @@
 # Feature Requests
 
+[![CI](https://github.com/korotkevics/feature-requests/actions/workflows/ci.yml/badge.svg)](https://github.com/korotkevics/feature-requests/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/korotkevics/feature-requests?label=release)](https://github.com/korotkevics/feature-requests/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/korotkevics/feature-requests)
+[![Live Demo](https://img.shields.io/badge/demo-try%20600ms%20long--press-ffc107?logoColor=212529)](https://korotkevics.github.io/feature-requests/)
+
 > Personal utility built primarily with AI coding agents for my own workflow. Shared here because it's useful—not as a hand-crafted code sample.
 
 Self-hosted feedback widget, priority backlog, and MCP server (`stdio`) for AI coding agents. Hold still for `600ms` anywhere in an integrated web app to capture a request with the element's DOM breadcrumb (`App / Page / Section`).
-
-[Live demo](https://korotkevics.github.io/feature-requests/) · [CI](https://github.com/korotkevics/feature-requests/actions/workflows/ci.yml) · [Releases](https://github.com/korotkevics/feature-requests/releases) · [mcpservers.org](https://mcpservers.org/servers/korotkevics/feature-requests) · [MIT License](./LICENSE)
 
 ## Quick Start
 
