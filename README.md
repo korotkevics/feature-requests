@@ -1,27 +1,10 @@
-# Feature Requests — In-App Feedback Widget & MCP Server for AI Coding Agents
+# Feature Requests
 
-[![CI](https://github.com/korotkevics/feature-requests/actions/workflows/ci.yml/badge.svg)](https://github.com/korotkevics/feature-requests/actions/workflows/ci.yml)
-[![Latest Release](https://img.shields.io/github/v/release/korotkevics/feature-requests?label=release)](https://github.com/korotkevics/feature-requests/releases)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/korotkevics/feature-requests)
-[![Live Demo](https://img.shields.io/badge/demo-try%20600ms%20long--press-ffc107?logoColor=212529)](https://korotkevics.github.io/feature-requests/)
+> Personal utility built primarily with AI coding agents for my own workflow. Shared here because it's useful—not as a hand-crafted code sample.
 
-Self-hosted visual feedback capture widget, real-time priority backlog, and **Model Context Protocol (MCP) server** for AI coding agents (**Antigravity (`agy`)**, **Claude Code**, **Cursor**, **Windsurf**, **Cline**, and any `stdio` MCP client).
+Self-hosted feedback widget, priority backlog, and MCP server (`stdio`) for AI coding agents. Hold still for `600ms` anywhere in an integrated web app to capture a request with the element's DOM breadcrumb (`App / Page / Section`).
 
-Hold still for **`600ms`** anywhere in your web app to summon a floating 💡 capture button, prefilled with the clicked DOM element's breadcrumb (`App / Page / Section`). Queue prioritized feature requests or UI bug reports across multiple local or internal apps, and let your coding agents pull parallel batches, ship fixes, post completion reports, and track human-verified accuracy.
-
-👉 **[Try the interactive 600ms long-press widget in your browser (no install)](https://korotkevics.github.io/feature-requests/)**
-
----
-
-## Why Use Feature Requests?
-
-- **Point-and-hold DOM context capture:** Stop typing out *"the button in the second card of the settings tab"*. A `600ms` hold extracts `"App / Page / Section"` automatically without hijacking normal clicks, drags, text selection, or form inputs.
-- **Built for agentic & vibe-coding loops:** Agents claim batches via `requests_get(view="next-batch")`, mark items `IN_PROGRESS` live over WebSockets, and stop at `COMPLETED` with a Markdown completion report so a human always verifies (`HUMAN_VERIFIED`) or reopens (`REOPENED`) with review comments.
-- **Works across any stack & framework:** Drop a single Shadow DOM Web Component (`<feature-requests-capture>`) into plain HTML, Vue, Svelte, Angular, or server-rendered pages—or import `<SuggestionCapture />` in React.
-- **Zero-dependency MCP server, 100% self-hosted:** Runs locally via Docker Compose + Python 3 standard library (`stdio` JSON-RPC 2.0). No cloud SaaS accounts, external telemetry, or API keys.
-
----
+[Live demo](https://korotkevics.github.io/feature-requests/) · [CI](https://github.com/korotkevics/feature-requests/actions/workflows/ci.yml) · [Releases](https://github.com/korotkevics/feature-requests/releases) · [mcpservers.org](https://mcpservers.org/servers/korotkevics/feature-requests) · [MIT License](./LICENSE)
 
 ## Quick Start
 
@@ -172,8 +155,6 @@ The widget walks up from the pressed element to build `"App / Page / Section"` a
 - **Backend (`backend`):** Spring Boot 3.4 (Java 21), Spring Data JPA, WebSockets, Flyway migrations, PostgreSQL.
 - **MCP Server & Skill (`agy-plugin`):** Zero-dependency Python 3 `stdio` MCP server + Antigravity workflow plugin.
 
-## Contributing & License
+## License
 
-Built for day-to-day usability in real multi-app agentic coding workflows. Issues, PRs, and improvements are welcome!
-
-Licensed under the [MIT License](./LICENSE).
+[MIT](./LICENSE)
